@@ -46,6 +46,59 @@ Adaptive Java Swing/JavaFX desktop GUI, USB barcode scanner support, customer lo
 
 ## Team Git collaboration guide
 
+## How to Push Your Changes to GitHub
+
+After finishing your work, open the terminal inside the project folder. Make sure you are on the `main` branch.
+
+### Step 1: Add all changes
+```
+git add .
+```
+
+Adds all new, modified, and deleted files, except ignored files.
+
+### Step 2: Commit your changes
+```
+git commit -m "Update project"
+```
+
+Commits all staged changes. You can replace `"Update project"` with a message describing your work.
+
+### Step 3: Pull the latest changes
+```
+git pull origin main
+```
+
+Gets your teammates' latest changes from GitHub.
+
+### Step 4: Push your changes
+```
+git push origin main
+```
+
+Uploads your committed changes to the main branch on GitHub.
+
+### Quick Commands
+```
+git add .
+git commit -m "Update project"
+git pull origin main
+git push origin main
+```
+
+### Important Team Rules
+
+- Always pull before starting your work.
+- Check `git status` before committing.
+- Write meaningful commit messages.
+- Do not upload unnecessary IDE settings or sensitive files.
+- If any command fails or a merge conflict occurs, resolve it before continuing.
+- Never use force push on the main branch.
+
+## Alternative workflow: Feature branches and pull requests
+
+The numbered sections below describe an alternative workflow for changes that require review. Use the direct-to-main guide above when the team agrees to push directly to main and repository permissions allow it.
+
 ## 1. First-time setup
 
 1. Install [Git](https://git-scm.com/downloads) and create a [GitHub account](https://github.com/signup).
@@ -160,7 +213,7 @@ Check that you accepted the invitation and authenticated with the correct GitHub
 ## 8. Team rules
 
 - Pull the latest main before starting a task.
-- Use your own feature branch and a pull request to merge into main.
+- When using the feature-branch workflow, use your own feature branch and a pull request to merge into main.
 - Communicate before editing files another teammate is working on.
 - Commit small changes with meaningful messages and test before pushing.
 - Never commit passwords, API keys, private data, or generated build output (including .class files).
