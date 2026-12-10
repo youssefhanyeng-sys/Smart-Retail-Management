@@ -1,6 +1,50 @@
-# Smart Retail Management System
+# Smart Retail Management & Point of Sale System
 
-Shared repository for the Smart Retail Management team. Use this guide to download the project, contribute code and keep your local copy up to date.
+**OOP Course Project 07 | Java SE**
+
+A configurable retail management and point-of-sale application for supermarkets, coffee shops, clothing stores and general retail businesses. A first-run setup wizard configures the business type, store name, currency, product fields, menus and checkout workflows.
+
+## Project specification
+
+Read the [complete course project specification](docs/PROJECT_SPECIFICATION.md), transcribed from the provided course PDF, before implementing a feature.
+
+### Users
+
+- **Store Manager:** Products, inventory, suppliers, employee permissions and financial reports.
+- **Cashier:** Sales, payments, receipts and authorized returns.
+
+### Core architecture
+
+| Entity | Required behavior or specialization |
+| --- | --- |
+| BusinessProfile | SupermarketProfile, CoffeeShopProfile, ClothingStoreProfile, GeneralStoreProfile |
+| Product (abstract class) | UnitProduct, WeightedProduct; quantity validation and price calculation |
+| Inventory Manager | Stock, purchase costs, batches, expiry dates, reorder levels |
+| Employee | Manager, Cashier |
+| Transaction | Sale, Purchase, Return |
+| Supplier | Supplier management |
+| PaymentMethod (interface) | Cash/external payments |
+| Reporting Engine | Sales, expenses, cost of goods sold and profit |
+
+### Core requirements checklist
+
+This is the required scope, not a claim that features are already implemented.
+
+- [ ] First-run setup and saved business profile
+- [ ] Product and inventory management, purchases and stock/expiry alerts
+- [ ] Point of sale, discounts, payments, change, receipts and valid returns
+- [ ] Employee role-based access control
+- [ ] Financial reports
+- [ ] File-system persistence for all required data
+- [ ] Encapsulation, abstraction, inheritance and polymorphism
+- [ ] Fully functional console application
+- [ ] Source code and printed documentation, including team names, IDs, sections and complete UML class diagram
+
+### Optional bonus features
+
+Adaptive Java Swing/JavaFX desktop GUI, USB barcode scanner support, customer loyalty, intelligent stock replenishment and optional SQLite integration. Complete the core requirements first.
+
+## Team Git collaboration guide
 
 ## 1. First-time setup
 
@@ -125,4 +169,4 @@ Check that you accepted the invitation and authenticated with the correct GitHub
 
 ## Project setup
 
-Installation and application run instructions will be added once the project source code and technology stack are uploaded.
+The Java starter project is located in [Smart-Retail-Management/](Smart-Retail-Management/), with its entry point at [src/App.java](Smart-Retail-Management/src/App.java). Open that folder in VS Code with a Java JDK and the Java extensions installed. Final build and run instructions will be documented as the application develops.
