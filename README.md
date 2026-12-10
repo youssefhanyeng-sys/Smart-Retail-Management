@@ -131,21 +131,6 @@ git pull --ff-only origin main
 git switch -c feature/your-task
 ```
 
-Replace `feature/your-task` with your own unique branch name, such as `feature/login` or `fix/inventory`. If you already created your task branch, use `git switch feature/your-task` instead, then update it as described in section 5.
-
-## 3. After editing — Commit and push
-
-Test your work first. Run these commands from the project root:
-
-```bash
-git status
-git add .
-git diff --cached
-git commit -m "Describe your changes"
-git push -u origin feature/your-task
-```
-
-Review staged files before committing, and replace the example commit message and branch name. After the first successful push to that branch, simply use `git push` for subsequent commits.
 
 ## 4. Merge your code — Pull request
 
