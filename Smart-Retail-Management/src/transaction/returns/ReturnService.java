@@ -81,6 +81,27 @@ public class ReturnService {
                     "Invalid previous refund history");
         }
 
+        // Validate previous cumulative refund amounts
+
+        BigDecimal expectedPreviousRefund =
+                originalNet.multiply(previousQuantity)
+                        .divide(originalQuantity,
+                                2, RoundingMode.HALF_UP);
+
+        BigDecimal expectedPreviousTax =
+                originalTax.multiply(previousQuantity)
+                        .divide(originalQuantity,
+                                2, RoundingMode.HALF_UP);
+
+        if (previousRefund.compareTo(expectedPreviousRefund) != 0 ||
+                previousTax.compareTo(expectedPreviousTax) != 0) {
+
+            throw new IllegalStateException(
+                    "Previous refund history does not reconcile");
+        }
+
+        // Calculate new cumulative refund amounts
+
         BigDecimal cumulativeRefund =
                 originalNet.multiply(cumulativeQuantity)
                         .divide(originalQuantity,

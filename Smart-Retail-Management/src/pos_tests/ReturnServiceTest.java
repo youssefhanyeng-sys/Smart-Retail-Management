@@ -372,8 +372,48 @@ public class ReturnServiceTest {
                         && equal(original.getRefundableAmount(), "114")
                         && history.size() == 3);
 
+        // Test 23: Incorrect previous net refund
+
+        ReturnItem underRefunded = new ReturnItem(
+                "LINE-001",
+                BigDecimal.ONE,
+                new BigDecimal("20.00"),
+                new BigDecimal("4.67"),
+                false
+        );
+
+        expectException(
+                "Reject incorrect historical net refund",
+                IllegalStateException.class,
+                () -> service.calculateReturnItem(
+                        original,
+                        List.of(underRefunded),
+                        BigDecimal.ONE,
+                        false)
+        );
+
+        // Test 24: Incorrect previous reversed tax
+
+        ReturnItem incorrectTax = new ReturnItem(
+                "LINE-001",
+                BigDecimal.ONE,
+                new BigDecimal("33.33"),
+                new BigDecimal("2.00"),
+                false
+        );
+
+        expectException(
+                "Reject incorrect historical reversed tax",
+                IllegalStateException.class,
+                () -> service.calculateReturnItem(
+                        original,
+                        List.of(incorrectTax),
+                        BigDecimal.ONE,
+                        false)
+        );
+
         System.out.println("------------------------------");
-        System.out.println("ALL 22 RETURN SERVICE TESTS PASSED");
+        System.out.println("ALL 24 RETURN SERVICE TESTS PASSED");
 
         System.out.println();
         System.out.println("REFUND SUMMARY:");
