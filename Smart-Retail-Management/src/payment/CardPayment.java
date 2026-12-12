@@ -1,0 +1,89 @@
+package payment;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+public class CardPayment implements PaymentMethod {
+
+    private final String externalPaymentReference;
+    private final boolean externallyApproved;
+
+    public CardPayment(String externalPaymentReference,
+                       boolean externallyApproved) {
+
+        this.externalPaymentReference = externalPaymentReference;
+        this.externallyApproved = externallyApproved;
+    }
+
+    @Override
+    public PaymentResult pay(BigDecimal amount) {
+
+        if (amount == null || amount.signum() < 0) {
+            throw new IllegalArgumentException("Invalid payment amount");
+        }
+
+        if (!externallyApproved ||
+                externalPaymentReference == null ||
+                externalPaymentReference.isBlank()) {
+
+            return new PaymentResult(
+                    UUID.randomUUID().toString(),
+                    getMethodName(),
+                    PaymentStatus.DECLINED,
+                    amount,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    externalPaymentReference,
+                    LocalDateTime.now()
+            );
+        }
+
+        return new PaymentResult(
+                UUID.randomUUID().toString(),
+                getMethodName(),
+                PaymentStatus.APPROVED,
+                amount,
+                amount,
+                BigDecimal.ZERO,
+                externalPaymentReference,
+                LocalDateTime.now()
+        );
+    }
+
+    @Override
+    public PaymentResult refund(BigDecimal amount, String reference) {
+
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Invalid refund amount");
+        }
+
+        if (reference == null || reference.isBlank()) {
+            throw new IllegalArgumentException("Invalid payment reference");
+        }
+
+        PaymentStatus status;
+
+        if (externallyApproved) {
+            status = PaymentStatus.REFUNDED;
+        } else {
+            status = PaymentStatus.DECLINED;
+        }
+
+        return new PaymentResult(
+                UUID.randomUUID().toString(),
+                getMethodName(),
+                status,
+                amount,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                reference,
+                LocalDateTime.now()
+        );
+    }
+
+    @Override
+    public String getMethodName() {
+        return "CARD";
+    }
+}
