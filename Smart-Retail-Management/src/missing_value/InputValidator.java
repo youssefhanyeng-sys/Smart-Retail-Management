@@ -45,6 +45,14 @@ public class InputValidator {
                                 throw new Missing_anything("Invalid email");
                                 }
                                     break;
+
+                    case CUSTOMER_ID:
+                        content = content.strip();
+                        if (!content.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+                            throw new Missing_anything("Invalid customer ID. Enter a UUID.");
+                        }
+                        content = content.toLowerCase(java.util.Locale.ROOT);
+                        break;                  
                 }
 
                 return content;

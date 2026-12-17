@@ -1,15 +1,15 @@
 import customer_loyalty.Customer;
+import customer_loyalty.CustomerManager;
 
 public class App {
-    public static void main(String[] args) throws Exception {
-       
+    public static void main(String[] args) {
+        CustomerManager customers = new CustomerManager();
+        Customer registered = customers.registerCustomer(
+                "Sample Customer", "01000000000", "sample@example.com"
+        );
 
-
-        Customer s= new Customer();
-
-       s.updatePhone("phone");
-
+        Customer found = customers.findById(registered.getCustomerId());
+        System.out.println("Customer ID: " + found.getCustomerId());
+        System.out.println("Name: " + found.getFullName());
     }
-
-
 }
