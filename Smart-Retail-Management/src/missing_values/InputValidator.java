@@ -1,10 +1,14 @@
-package missing_value;
+package missing_values;
 import java.util.Scanner;
 
 public class InputValidator {
 
     private static final Scanner input = new Scanner(System.in);
 
+    public static String readAgain(InputType type) {
+    System.out.print("Enter " + type + " again: ");
+    return input.nextLine();
+}
     public static String check(InputType type, String content) {
 
         while (true) {
@@ -52,7 +56,7 @@ public class InputValidator {
                             throw new Missing_anything("Invalid customer ID. Enter a UUID.");
                         }
                         content = content.toLowerCase(java.util.Locale.ROOT);
-                        break;                  
+                        break;
                 }
 
                 return content;
@@ -61,9 +65,7 @@ public class InputValidator {
 
                 System.out.println("Incorrect Syntax");
                 System.out.println(e.getMessage());
-                System.out.print("Enter " + type + " again: ");
-
-                content = input.nextLine();
+                 content = InputValidator.readAgain(type);
             }
         }
     }
