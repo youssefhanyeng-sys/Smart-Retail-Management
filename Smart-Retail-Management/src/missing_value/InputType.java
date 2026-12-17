@@ -6,7 +6,8 @@ public enum InputType {
    NUMBER,
    ID,
    PHONE,
-   EMAIL
+   EMAIL,
+   CUSTOMER_ID
 
 
 }

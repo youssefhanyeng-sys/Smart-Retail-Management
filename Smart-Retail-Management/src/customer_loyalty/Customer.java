@@ -1,19 +1,53 @@
 package customer_loyalty;
 
 import java.time.LocalDate;
+import java.util.UUID;
 import missing_value.InputType;
 import missing_value.InputValidator;
+public final class Customer {
 
-public class Customer {
-
-    private String customerId;
+    String customerId = UUID.randomUUID().toString();
     private String fullName; 
     private String phone; 
     private String email;
-    private LocalDate registrationDate;
+    private final LocalDate registrationDate;
     private boolean active;
 
+    public Customer(String customerId, String fullName, String phone, String email, LocalDate registrationDate, boolean active) {
+
+        // this.customerId = customerId;
+        // this.fullName = fullName;
+        // this.phone = phone;
+        // this.email = email;
+          if (customerId == null || customerId.isBlank()) {
+        throw new IllegalArgumentException("Customer ID is missing");
+    }
+    this.customerId = customerId;
+        updateEmail(email);
+        updatePhone(phone);
+        updateName(fullName);
+       
+        this.registrationDate = registrationDate;
+        this.active = active;
+        
+    }
+
     
+
+     public Customer(String fullName, String phone){
+
+        this.registrationDate = null;
+       
+        updatePhone(phone);
+        updateName(fullName);
+       
+     }
+
+  
+
+
+
+
 
     public String getCustomerId() {
         return customerId;
@@ -21,6 +55,22 @@ public class Customer {
 
     public String getFullName() {
         return fullName;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public LocalDate getRegistrationDate() {
+        return registrationDate;
+    }
+
+    public boolean getActive(){
+        return active;
     }
 
     public void updateName(String name) {
