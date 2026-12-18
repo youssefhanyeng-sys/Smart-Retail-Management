@@ -181,7 +181,7 @@ final class LiveRefundScreen extends JPanel {
         JPanel form = new JPanel(new GridLayout(0, 1, 0, 6));
         form.add(new JLabel("Refund " + POSScreen.money(quote.amount()) + " by " + quote.paymentMethod()
                 + " for: " + quote.reason()));
-        form.add(new JLabel("A different manager or owner approves:"));
+        form.add(new JLabel("Manager or owner approval:"));
         form.add(new JLabel("Username"));
         form.add(user);
         form.add(new JLabel("Password"));

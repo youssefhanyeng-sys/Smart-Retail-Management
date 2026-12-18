@@ -82,6 +82,11 @@ public final class LiveStore {
         this.clock = Objects.requireNonNull(clock);
     }
 
+    /** Staff, menu, stock and shop details for owners and managers. */
+    public BackOffice backOffice() {
+        return new BackOffice(state, clock);
+    }
+
     // ================= STAFF =================
 
     public boolean isConfigured() {
@@ -121,7 +126,7 @@ public final class LiveStore {
         return new StaffSession(employee);
     }
 
-    private static Employee resolve(AppState data, StaffSession session, Permission... anyOf) {
+    static Employee resolve(AppState data, StaffSession session, Permission... anyOf) {
         if (session == null) throw new SecurityException("Sign in first.");
         for (Employee employee : data.getEmployees()) {
             if (!employee.getEmployeeId().equals(session.getEmployeeId())) continue;
@@ -460,7 +465,8 @@ public final class LiveStore {
     }
 
     /**
-     * Records a refund approved by a different manager or owner, who confirms with their
+     * Records a refund approved by a manager or owner (a different person, unless the owner
+     * is refunding), who confirms with their
      * own password at the till. {@code externallyApproved} is the card or wallet terminal's
      * answer; cash refunds ignore it.
      */
@@ -474,8 +480,10 @@ public final class LiveStore {
                         .login(approverUsername, secret);
                 if (!approver.hasPermission(APPROVE_REFUND))
                     throw new SecurityException("A manager or owner must approve refunds.");
-                if (approver.getEmployeeId().equals(actor.getEmployeeId()))
-                    throw new SecurityException("A different manager must approve your refund.");
+                // An owner answers only to themselves, so an owner may confirm their own refund
+                // with their password. Everyone else needs a second person.
+                if (approver.getEmployeeId().equals(actor.getEmployeeId()) && !(approver instanceof Owner))
+                    throw new SecurityException("A different manager or the owner must approve your refund.");
                 RefundPlan plan = planRefund(data, quote.receiptNumber(), quote.quantities(), quote.reason());
                 if (!plan.quote().equals(quote))
                     throw new IllegalStateException("This sale changed since the review. Review the refund again.");

@@ -25,6 +25,7 @@ public class StaffConsoleTest {
             setupHours(root);
             firstOwner(root);
             shift(root);
+            backOffice(root);
             System.out.println("Staff console checks passed");
         } finally {
             try (var files = Files.walk(root)) {
@@ -89,6 +90,35 @@ public class StaffConsoleTest {
                 "Sale and hand-over saved");
         check(saved.getTransactions().stream().filter(t -> t instanceof Return)
                 .anyMatch(t -> t.getTotal().compareTo(new BigDecimal("28.50")) == 0), "Refund saved");
+    }
+
+    /** The owner sets up the shop, stock, menu and a cashier from the console; the cashier sells. */
+    private static void backOffice(Path root) throws Exception {
+        Path data = root.resolve("office");
+        StateCoordinator state = configure(data);
+        new StoreSetup(state, false).liveStore().createOwner("Nour Owner", "010", "nour@example.test", "nour",
+                SECRET.toCharArray());
+        String owner = "4|nour|" + SECRET + "|"
+                + "7|y|Bean There|1 Nile St|0100 000|hi@bean.test|"
+                + "6|2|3|1|Coffee beans|200|2000|n|4|1|1000|0.8||Invoice 1|"
+                + "3|3|Croissants|2|20|y|4|2|10|12|||4|2|10|12|2099-01-01||"
+                + "5|3|Croissant|40|1|6|1|Espresso|2|Single|40|1|18|n|n|0|"
+                + "5|1|3|Lina Cashier|013|lina@example.test|lina|" + SECRET + "|" + SECRET + "|0|0|";
+        String cashier = "4|lina|" + SECRET + "|1|1|1|1||4||1|100|5|0|0|";
+        String output = run(root, owner + cashier, "--console", "--data-dir", data.toString());
+        expect(output, "Signed in as Nour Owner (Owner)", "5 Staff | 6 Menu and stock | 7 Shop details",
+                "No shop details yet", "Shop details saved", "Categories: none yet",
+                "Added Hot drinks, Cold drinks, Pastries, Packaged goods", "Added Coffee beans (g)",
+                "Received 1000 g of Coffee beans", "Added Croissants (pcs)", "Expiry date: Croissants is perishable",
+                "Received 10 pcs of Croissants", "Added Pastries | Croissant | 40.00 EGP",
+                "Added Hot drinks | Espresso | Single 40.00 EGP", "Menu | Hot drinks | Espresso",
+                "Added Lina Cashier (Cashier). They sign in as lina", "Signed in as Lina Cashier (Cashier)",
+                "1 New sale | 2 Receipts | 3 Kitchen queue | 4 Refund | 0 Sign out", "Bean There",
+                "Total: 45.60 EGP", "Select a listed option");
+        AppState saved = new FileDataStore(data).load();
+        check(saved.getProducts().size() == 2 && saved.getEmployees().size() == 2
+                && saved.getCoffeeShop().getName().equals("Bean There") && saved.getReceipts().size() == 1,
+                "Back office work saved");
     }
 
     private static StateCoordinator configure(Path data) throws Exception {

@@ -113,10 +113,17 @@ public final class StaffConsole {
         boolean sells = session.allows(PROCESS_SALE);
         boolean prepares = session.allows(PREPARE_ORDER);
         boolean refunds = session.allows(PROCESS_REFUND);
+        boolean staff = session.allows(MANAGE_EMPLOYEES);
+        boolean catalog = session.allows(MANAGE_PRODUCTS) || session.allows(MANAGE_INVENTORY);
+        boolean business = session.allows(MANAGE_BUSINESS);
+        BackOfficeConsole office = new BackOfficeConsole(store.backOffice(), currency);
         StringBuilder options = new StringBuilder();
         if (sells) options.append("1 New sale | 2 Receipts | ");
         if (sells || prepares) options.append("3 Kitchen queue | ");
         if (refunds) options.append("4 Refund | ");
+        if (staff) options.append("5 Staff | ");
+        if (catalog) options.append("6 Menu and stock | ");
+        if (business) options.append("7 Shop details | ");
         options.append("0 Sign out > ");
         while (true) {
             String choice = read(options.toString());
@@ -126,6 +133,9 @@ public final class StaffConsole {
                     case "2" -> { if (sells) receipts(session); else unavailable(); }
                     case "3" -> { if (sells || prepares) kitchen(session); else unavailable(); }
                     case "4" -> { if (refunds) refund(session); else unavailable(); }
+                    case "5" -> { if (staff) office.staff(session); else unavailable(); }
+                    case "6" -> { if (catalog) office.catalog(session); else unavailable(); }
+                    case "7" -> { if (business) office.shopDetails(session); else unavailable(); }
                     case "0" -> { return; }
                     default -> unavailable();
                 }
@@ -206,7 +216,7 @@ public final class StaffConsole {
         LiveStore.Catalog catalog = store.catalog(session);
         List<Product> products = catalog.menu().getAvailableProducts();
         if (products.isEmpty()) {
-            System.out.println("The menu is empty. A manager must add products first.");
+            System.out.println("The menu is empty. A manager adds items under 6 Menu and stock.");
             return;
         }
         for (int i = 0; i < products.size(); i++) {
@@ -352,8 +362,8 @@ public final class StaffConsole {
             System.out.println("Refund not recorded.");
             return;
         }
-        String approver = read("Approving manager username: ");
-        char[] password = secret("Approving manager password: ");
+        String approver = read("Approving manager or owner username: ");
+        char[] password = secret("Approver password: ");
         boolean terminal = quote.paymentMethod().equals("CASH")
                 || yes("Refund approved on the payment terminal? (y/n): ");
         var refund = store.refund(session, quote, approver, password, terminal);
@@ -378,12 +388,12 @@ public final class StaffConsole {
         return text.replace('×', 'x').replace('·', '-').replace('•', '-');
     }
 
-    private static String read(String prompt) {
+    static String read(String prompt) {
         return InputValidator.readLine(prompt).strip();
     }
 
     /** Hides typing in a real terminal. Piped input, as in tests, is read as a line. */
-    private static char[] secret(String prompt) {
+    static char[] secret(String prompt) {
         Console console = System.console();
         if (console != null && console.isTerminal()) {
             char[] typed = console.readPassword(prompt);
@@ -393,11 +403,11 @@ public final class StaffConsole {
         return read(prompt).toCharArray();
     }
 
-    private static int number(String prompt) {
+    static int number(String prompt) {
         return Integer.parseInt(read(prompt));
     }
 
-    private static boolean yes(String prompt) {
+    static boolean yes(String prompt) {
         while (true) {
             switch (read(prompt).toLowerCase(Locale.ROOT)) {
                 case "y", "yes" -> { return true; }
