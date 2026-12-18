@@ -1,4 +1,135 @@
 package product;
 
-public class ProductManager {
+import authentication_and_security.Employee;
+import authentication_and_security.Permission;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.function.BiPredicate;
+
+/** A catalog for one in-memory state. The caller supplies the current permission check. */
+public final class ProductManager {
+    private final Map<String, Category> categories = new LinkedHashMap<>();
+    private final Map<String, Product> products = new LinkedHashMap<>();
+    private final BiPredicate<Employee, Permission> allowed;
+
+    public ProductManager(BiPredicate<Employee, Permission> allowed) {
+        this.allowed = Objects.requireNonNull(allowed);
+    }
+
+    private void require(Employee actor, Permission permission) {
+        if (actor == null || !allowed.test(actor, permission)) {
+            throw new SecurityException("Missing permission: " + permission);
+        }
+    }
+
+    public void addCategory(Employee actor, Category category) {
+        saveCategory(actor, category, false);
+    }
+
+    public void updateCategory(Employee actor, Category category) {
+        saveCategory(actor, category, true);
+    }
+
+    private void saveCategory(Employee actor, Category category, boolean update) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        String id = category.getCategoryId();
+        if (categories.containsKey(id) != update) {
+            throw new IllegalArgumentException("Duplicate or unknown category: " + id);
+        }
+        for (Category current : categories.values()) {
+            if (!current.getCategoryId().equals(id)
+                    && current.getName().equalsIgnoreCase(category.getName())) {
+                throw new IllegalArgumentException("Duplicate category name");
+            }
+        }
+        if (!category.isActive() && getProductsByCategory(id).stream().anyMatch(Product::isActive)) {
+            throw new IllegalStateException("Move or deactivate active products first");
+        }
+        categories.put(id, category);
+    }
+
+    public void addProduct(Employee actor, Product product) {
+        saveProduct(actor, product, false);
+    }
+
+    public void updateProduct(Employee actor, Product product) {
+        saveProduct(actor, product, true);
+    }
+
+    private void saveProduct(Employee actor, Product product, boolean update) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        String id = product.getProductId();
+        Product previous = products.get(id);
+        if ((previous != null) != update) {
+            throw new IllegalArgumentException("Duplicate or unknown product: " + id);
+        }
+        if (product instanceof MenuItem || previous instanceof MenuItem) {
+            require(actor, Permission.MANAGE_RECIPES);
+        }
+        Category category = categories.get(product.getCategoryId());
+        if (category == null || !category.isActive()) {
+            throw new IllegalArgumentException("An active category is required");
+        }
+        for (Product current : products.values()) {
+            if (!current.getProductId().equals(id)
+                    && current.getSku().equalsIgnoreCase(product.getSku())) {
+                throw new IllegalArgumentException("Duplicate SKU");
+            }
+        }
+        if (product instanceof MenuItem drink) {
+            Set<String> optionIds = new HashSet<>();
+            for (OptionGroup group : drink.getOptionGroups()) {
+                for (DrinkOption option : group.getOptions()) {
+                    if (!optionIds.add(option.getOptionId())) {
+                        throw new IllegalArgumentException("Ambiguous option ID");
+                    }
+                }
+            }
+        } else if (product.getStockId() == null || product.getStockId().isBlank()) {
+            throw new IllegalArgumentException("Retail product requires linked stock");
+        }
+        products.put(id, product);
+    }
+
+    public Product findProduct(String id) {
+        Product product = products.get(id);
+        if (product == null) throw new IllegalArgumentException("Unknown product: " + id);
+        return product;
+    }
+
+    public void removeProduct(Employee actor, String id) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        findProduct(id).deactivate();
+    }
+
+    public void changePrice(Employee actor, String id, BigDecimal price) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        findProduct(id).setPrice(price);
+    }
+
+    public void setAvailability(Employee actor, String id, boolean available) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        findProduct(id).setAvailability(available);
+    }
+
+    public List<Category> getCategories() {
+        return List.copyOf(categories.values());
+    }
+
+    public List<Product> getProducts() {
+        return List.copyOf(products.values());
+    }
+
+    public List<Product> getProductsByCategory(String id) {
+        return products.values().stream().filter(p -> p.getCategoryId().equals(id)).toList();
+    }
+
+    public List<Product> searchProducts(String keyword) {
+        String query = keyword.strip().toLowerCase(Locale.ROOT);
+        return products.values().stream()
+                .filter(p -> p.getName().toLowerCase(Locale.ROOT).contains(query)
+                        || p.getSku().toLowerCase(Locale.ROOT).contains(query))
+                .toList();
+    }
 }
