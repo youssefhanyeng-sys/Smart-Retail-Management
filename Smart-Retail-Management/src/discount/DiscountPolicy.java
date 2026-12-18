@@ -1,5 +1,8 @@
 package discount;
 
+import order.Order;
+import order.OrderStatus;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -74,6 +77,57 @@ public class DiscountPolicy {
         this.validTo = validTo;
         this.requiresApproval = requiresApproval;
         this.active = active;
+    }
+
+    // Check eligibility using an Order object
+
+    public boolean isApplicable(
+            Order order,
+            LocalDate today) {
+
+        return isApplicable(order, today, false);
+    }
+
+    // Eligibility with externally validated customer
+
+    public boolean isApplicable(
+            Order order,
+            LocalDate today,
+            boolean hasValidCustomer) {
+
+        if (order == null || today == null) {
+            throw new IllegalArgumentException(
+                    "Order and date are required");
+        }
+
+        if (order.getStatus() != OrderStatus.DRAFT) {
+            return false;
+        }
+
+        boolean validCustomer =
+                hasValidCustomer &&
+                        order.getCustomerId() != null &&
+                        !order.getCustomerId().isBlank();
+
+        return isApplicableToSubtotal(
+                order.calculateSubtotal(),
+                today,
+                validCustomer
+        );
+    }
+
+    // Calculate discount using an Order object
+
+    public BigDecimal calculateDiscount(Order order) {
+
+        if (order == null) {
+            throw new IllegalArgumentException(
+                    "Order is required");
+        }
+
+        return calculateDiscountForSubtotal(
+                order.calculateSubtotal()
+        );
     }
 
     public boolean isApplicableToSubtotal(
