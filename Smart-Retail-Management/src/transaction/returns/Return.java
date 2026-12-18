@@ -13,34 +13,39 @@ import java.util.HashSet;
 
 public final class Return extends Transaction {
 
-    private final String originalSaleId;
-    private final String approverId;
+    private final int originalSaleId;
+    private final int approverId;
     private final String reason;
-    private final String shiftId;
+    private final int shiftId;
     private final List<ReturnItem> items;
     private final PaymentResult refundResult;
 
-    public Return(String transactionId,
-                  String employeeId,
-                  LocalDateTime timestamp,
-                  String notes,
-                  String originalSaleId,
-                  String approverId,
-                  String reason,
-                  String shiftId,
-                  List<ReturnItem> items,
-                  PaymentResult refundResult) {
+    public Return(
+            int transactionId,
+            int employeeId,
+            LocalDateTime timestamp,
+            int originalSaleId,
+            int approverId,
+            String reason,
+            int shiftId,
+            List<ReturnItem> items,
+            PaymentResult refundResult) {
 
-        super(transactionId, employeeId, timestamp, notes);
+        super(transactionId, employeeId, timestamp);
 
-        if (originalSaleId == null || originalSaleId.isBlank()) {
+        if (originalSaleId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid original sale ID");
         }
 
-        if (approverId == null || approverId.isBlank()) {
+        if (approverId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid approver ID");
+        }
+
+        if (shiftId < 0) {
+            throw new IllegalArgumentException(
+                    "Invalid shift ID");
         }
 
         if (reason == null || reason.isBlank()) {
@@ -66,7 +71,7 @@ public final class Return extends Transaction {
         this.items = List.copyOf(items);
         this.refundResult = refundResult;
 
-        Set<String> lineIds = new HashSet<>();
+        Set<Integer> lineIds = new HashSet<>();
 
         for (ReturnItem item : this.items) {
 
@@ -101,11 +106,11 @@ public final class Return extends Transaction {
         return "RETURN";
     }
 
-    public String getOriginalSaleId() {
+    public int getOriginalSaleId() {
         return originalSaleId;
     }
 
-    public String getApproverId() {
+    public int getApproverId() {
         return approverId;
     }
 
@@ -113,7 +118,7 @@ public final class Return extends Transaction {
         return reason;
     }
 
-    public String getShiftId() {
+    public int getShiftId() {
         return shiftId;
     }
 

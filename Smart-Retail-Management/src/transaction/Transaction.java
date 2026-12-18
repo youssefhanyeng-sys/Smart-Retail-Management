@@ -1,3 +1,4 @@
+
 package transaction;
 
 import java.math.BigDecimal;
@@ -5,18 +6,21 @@ import java.time.LocalDateTime;
 
 public abstract class Transaction {
 
-    private final String transactionId;
-    private final String employeeId;
+    private final int transactionId;
+    private final int employeeId;
     private final LocalDateTime timestamp;
-    private final String notes;
 
-    protected Transaction(String transactionId, String employeeId, LocalDateTime timestamp,String notes) {
+    protected Transaction(
+            int transactionId,
+            int employeeId,
+            LocalDateTime timestamp
+    ) {
 
-        if (transactionId == null || transactionId.isBlank()) {
+        if (transactionId <= 0) {
             throw new IllegalArgumentException("Invalid transaction ID");
         }
 
-        if (employeeId == null || employeeId.isBlank()) {
+        if (employeeId <= 0) {
             throw new IllegalArgumentException("Invalid employee ID");
         }
 
@@ -27,23 +31,18 @@ public abstract class Transaction {
         this.transactionId = transactionId;
         this.employeeId = employeeId;
         this.timestamp = timestamp;
-        this.notes = notes == null ? "" : notes;
     }
 
-    public String getTransactionId() {
+    public int getTransactionId() {
         return transactionId;
     }
 
-    public String getEmployeeId() {
+    public int getEmployeeId() {
         return employeeId;
     }
 
     public LocalDateTime getTimestamp() {
         return timestamp;
-    }
-
-    public String getNotes() {
-        return notes;
     }
 
     public abstract BigDecimal getTotal();

@@ -7,6 +7,8 @@ import transaction.sale.Sale;
 import transaction.sale.SaleItem;
 import transaction.returns.Return;
 import transaction.returns.ReturnItem;
+import util.IdGenerator;
+import util.IdGenerator.Category;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -17,12 +19,20 @@ public class TransactionTest {
 
     public static void main(String[] args) {
 
+        IdGenerator idGenerator = new IdGenerator();
+
+        int employeeId = idGenerator.nextId(Category.EMPLOYEE);
+        int approverId = idGenerator.nextId(Category.EMPLOYEE);
+        int customerId = idGenerator.nextId(Category.CUSTOMER);
+        int shiftId = idGenerator.nextId(Category.SHIFT);
+        int orderId = idGenerator.nextId(Category.ORDER);
+
         LocalDateTime now = LocalDateTime.now();
 
         // Create the first sale item
         SaleItem cappuccino = new SaleItem(
-                "LINE-001",
-                "PROD-001",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
+                idGenerator.nextId(Category.PRODUCT),
                 "Cappuccino",
                 "Large",
                 "Extra milk",
@@ -35,8 +45,8 @@ public class TransactionTest {
 
         // Create the second sale item
         SaleItem espresso = new SaleItem(
-                "LINE-002",
-                "PROD-002",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
+                idGenerator.nextId(Category.PRODUCT),
                 "Espresso",
                 "Regular",
                 "",
@@ -57,28 +67,24 @@ public class TransactionTest {
                 cappuccino.getRefundableAmount()
                         .compareTo(new BigDecimal("205.20")) == 0);
 
-        // Create the original mutable list
         List<SaleItem> saleItems = new ArrayList<>();
 
         saleItems.add(cappuccino);
         saleItems.add(espresso);
 
-        // Create successful cash payment
         CashPayment cash =
                 new CashPayment(new BigDecimal("300"));
 
         PaymentResult payment =
                 cash.pay(new BigDecimal("273.60"));
 
-        // Create the completed sale
         Sale sale = new Sale(
-                "SALE-001",
-                "EMP-001",
+                idGenerator.nextId(Category.TRANSACTION),
+                employeeId,
                 now,
-                "Test sale",
-                "ORDER-001",
-                "CUSTOMER-001",
-                "SHIFT-001",
+                orderId,
+                customerId,
+                shiftId,
                 saleItems,
                 payment
         );
@@ -112,7 +118,6 @@ public class TransactionTest {
                 sale.getPayment().getChange()
                         .compareTo(new BigDecimal("26.40")) == 0);
 
-        // Create a partial return item
         ReturnItem returnedCappuccino = new ReturnItem(
                 cappuccino.getSaleLineId(),
                 BigDecimal.ONE,
@@ -130,22 +135,19 @@ public class TransactionTest {
 
         returnItems.add(returnedCappuccino);
 
-        // Create successful simulated refund
         PaymentResult refund = cash.refund(
                 new BigDecimal("102.60"),
                 payment.getReference()
         );
 
-        // Create the completed return
         Return returnTransaction = new Return(
-                "RETURN-001",
-                "EMP-001",
+                idGenerator.nextId(Category.TRANSACTION),
+                employeeId,
                 now,
-                "Test return",
                 sale.getTransactionId(),
-                "MGR-001",
+                approverId,
                 "Incorrect order",
-                "SHIFT-001",
+                shiftId,
                 returnItems,
                 refund
         );
@@ -162,7 +164,7 @@ public class TransactionTest {
                         && cappuccino.getQuantity()
                         .compareTo(new BigDecimal("2")) == 0
                         && returnTransaction.getOriginalSaleId()
-                        .equals(sale.getTransactionId()));
+                        == sale.getTransactionId());
 
         // Test 11: Polymorphism
         List<Transaction> transactions = new ArrayList<>();
@@ -230,9 +232,14 @@ public class TransactionTest {
 
         try {
             new Sale(
-                    "SALE-002", "EMP-001", now, "",
-                    "ORDER-002", null, null,
-                    List.of(), payment
+                    idGenerator.nextId(Category.TRANSACTION),
+                    employeeId,
+                    now,
+                    idGenerator.nextId(Category.ORDER),
+                    0,
+                    0,
+                    List.of(),
+                    payment
             );
         } catch (IllegalArgumentException e) {
             exceptionCaught = true;
@@ -248,8 +255,12 @@ public class TransactionTest {
                     cash.pay(new BigDecimal("100"));
 
             new Sale(
-                    "SALE-003", "EMP-001", now, "",
-                    "ORDER-003", null, null,
+                    idGenerator.nextId(Category.TRANSACTION),
+                    employeeId,
+                    now,
+                    idGenerator.nextId(Category.ORDER),
+                    0,
+                    0,
                     List.of(cappuccino, espresso),
                     wrongPayment
             );
@@ -265,8 +276,12 @@ public class TransactionTest {
 
         try {
             new Sale(
-                    "SALE-004", "EMP-001", now, "",
-                    "ORDER-004", null, null,
+                    idGenerator.nextId(Category.TRANSACTION),
+                    employeeId,
+                    now,
+                    idGenerator.nextId(Category.ORDER),
+                    0,
+                    0,
                     List.of(cappuccino, cappuccino),
                     payment
             );
@@ -281,7 +296,7 @@ public class TransactionTest {
 
         try {
             new ReturnItem(
-                    "LINE-001",
+                    cappuccino.getSaleLineId(),
                     BigDecimal.ZERO,
                     new BigDecimal("90"),
                     new BigDecimal("12.60"),
@@ -304,9 +319,13 @@ public class TransactionTest {
             );
 
             new Return(
-                    "RETURN-002", "EMP-001", now, "",
+                    idGenerator.nextId(Category.TRANSACTION),
+                    employeeId,
+                    now,
                     sale.getTransactionId(),
-                    "MGR-001", "Test refund", null,
+                    approverId,
+                    "Test refund",
+                    0,
                     List.of(returnedCappuccino),
                     wrongRefund
             );

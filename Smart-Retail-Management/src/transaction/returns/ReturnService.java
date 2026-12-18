@@ -41,8 +41,8 @@ public class ReturnService {
                         "Invalid previous return");
             }
 
-            if (!previous.getOriginalSaleLineId()
-                    .equals(originalItem.getSaleLineId())) {
+            if (previous.getOriginalSaleLineId()
+                    != originalItem.getSaleLineId()) {
                 continue;
             }
 

@@ -3,6 +3,8 @@ package pos_tests;
 import transaction.sale.SaleItem;
 import transaction.returns.ReturnItem;
 import transaction.returns.ReturnService;
+import util.IdGenerator;
+import util.IdGenerator.Category;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -12,11 +14,12 @@ public class ReturnServiceTest {
 
     public static void main(String[] args) {
 
+        IdGenerator idGenerator = new IdGenerator();
         ReturnService service = new ReturnService();
 
         SaleItem original = new SaleItem(
-                "LINE-001",
-                "PROD-001",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
+                idGenerator.nextId(Category.PRODUCT),
                 "Coffee",
                 "Regular",
                 "",
@@ -137,7 +140,7 @@ public class ReturnServiceTest {
         // Test 9: Ignore unrelated sale lines
 
         ReturnItem unrelated = new ReturnItem(
-                "LINE-999",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
                 new BigDecimal("50"),
                 new BigDecimal("1000"),
                 BigDecimal.ZERO,
@@ -154,7 +157,7 @@ public class ReturnServiceTest {
         check("Ignore unrelated previous return lines",
                 equal(filtered.getRefundAmount(), "38.00")
                         && filtered.getOriginalSaleLineId()
-                        .equals(original.getSaleLineId()));
+                        == original.getSaleLineId());
 
         // Test 10: Excessive return quantity
 
@@ -247,7 +250,7 @@ public class ReturnServiceTest {
         // Test 17: Previous refund exceeds original amount
 
         ReturnItem excessiveRefund = new ReturnItem(
-                "LINE-001",
+                original.getSaleLineId(),
                 BigDecimal.ONE,
                 new BigDecimal("101"),
                 BigDecimal.ZERO,
@@ -267,7 +270,7 @@ public class ReturnServiceTest {
         // Test 18: Inconsistent refund history
 
         ReturnItem inconsistent = new ReturnItem(
-                "LINE-001",
+                original.getSaleLineId(),
                 BigDecimal.ONE,
                 new BigDecimal("80"),
                 BigDecimal.ZERO,
@@ -287,8 +290,8 @@ public class ReturnServiceTest {
         // Test 19: Unrounded historical amount
 
         SaleItem unrounded = new SaleItem(
-                "LINE-002",
-                "PROD-002",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
+                idGenerator.nextId(Category.PRODUCT),
                 "Test product",
                 "",
                 "",
@@ -312,8 +315,8 @@ public class ReturnServiceTest {
         // Test 20: Fractional quantity
 
         SaleItem weightedProduct = new SaleItem(
-                "LINE-003",
-                "PROD-003",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
+                idGenerator.nextId(Category.PRODUCT),
                 "Coffee beans",
                 "",
                 "",
@@ -341,8 +344,8 @@ public class ReturnServiceTest {
         // Test 21: Fully discounted product
 
         SaleItem freeProduct = new SaleItem(
-                "LINE-004",
-                "PROD-004",
+                idGenerator.nextId(Category.TRANSACTION_LINE),
+                idGenerator.nextId(Category.PRODUCT),
                 "Complimentary coffee",
                 "",
                 "",
@@ -375,7 +378,7 @@ public class ReturnServiceTest {
         // Test 23: Incorrect previous net refund
 
         ReturnItem underRefunded = new ReturnItem(
-                "LINE-001",
+                original.getSaleLineId(),
                 BigDecimal.ONE,
                 new BigDecimal("20.00"),
                 new BigDecimal("4.67"),
@@ -395,7 +398,7 @@ public class ReturnServiceTest {
         // Test 24: Incorrect previous reversed tax
 
         ReturnItem incorrectTax = new ReturnItem(
-                "LINE-001",
+                original.getSaleLineId(),
                 BigDecimal.ONE,
                 new BigDecimal("33.33"),
                 new BigDecimal("2.00"),

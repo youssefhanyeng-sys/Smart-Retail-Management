@@ -1,11 +1,12 @@
+
 package transaction.sale;
 
 import java.math.BigDecimal;
 
 public final class SaleItem {
 
-    private final String saleLineId;
-    private final String productId;
+    private final int saleLineId;
+    private final int productId;
     private final String productName;
     private final String variantDescription;
     private final String selectedOptions;
@@ -15,22 +16,25 @@ public final class SaleItem {
     private final BigDecimal allocatedTax;
     private final BigDecimal recordedCost;
 
-    public SaleItem(String saleLineId,
-                    String productId,
-                    String productName,
-                    String variantDescription,
-                    String selectedOptions,
-                    BigDecimal quantity,
-                    BigDecimal originalUnitPrice,
-                    BigDecimal allocatedDiscount,
-                    BigDecimal allocatedTax,
-                    BigDecimal recordedCost) {
+    private final BigDecimal netAmount;
 
-        if (saleLineId == null || saleLineId.isBlank()) {
+    public SaleItem(
+            int saleLineId,
+            int productId,
+            String productName,
+            String variantDescription,
+            String selectedOptions,
+            BigDecimal quantity,
+            BigDecimal originalUnitPrice,
+            BigDecimal allocatedDiscount,
+            BigDecimal allocatedTax,
+            BigDecimal recordedCost) {
+
+        if (saleLineId <= 0) {
             throw new IllegalArgumentException("Invalid sale line ID");
         }
 
-        if (productId == null || productId.isBlank()) {
+        if (productId <= 0) {
             throw new IllegalArgumentException("Invalid product ID");
         }
 
@@ -52,11 +56,13 @@ public final class SaleItem {
             throw new IllegalArgumentException("Invalid discount");
         }
 
-        if (allocatedTax == null || allocatedTax.signum() < 0) {
+        if (allocatedTax == null ||
+                allocatedTax.signum() < 0) {
             throw new IllegalArgumentException("Invalid tax");
         }
 
-        if (recordedCost == null || recordedCost.signum() < 0) {
+        if (recordedCost == null ||
+                recordedCost.signum() < 0) {
             throw new IllegalArgumentException("Invalid recorded cost");
         }
 
@@ -83,22 +89,48 @@ public final class SaleItem {
         this.allocatedDiscount = allocatedDiscount;
         this.allocatedTax = allocatedTax;
         this.recordedCost = recordedCost;
+
+        this.netAmount = grossAmount.subtract(allocatedDiscount);
+    }
+
+    // Creates an immutable snapshot of the posted monetary amounts.
+
+    SaleItem(SaleItem original,
+             BigDecimal postedNetAmount,
+             BigDecimal postedDiscount,
+             BigDecimal postedTax) {
+
+        this.saleLineId = original.saleLineId;
+        this.productId = original.productId;
+        this.productName = original.productName;
+        this.variantDescription = original.variantDescription;
+        this.selectedOptions = original.selectedOptions;
+        this.quantity = original.quantity;
+        this.originalUnitPrice = original.originalUnitPrice;
+        this.recordedCost = original.recordedCost;
+
+        this.netAmount = postedNetAmount;
+        this.allocatedDiscount = postedDiscount;
+        this.allocatedTax = postedTax;
+    }
+
+    public BigDecimal getGrossAmount() {
+        return netAmount.add(allocatedDiscount);
     }
 
     public BigDecimal getNetAmount() {
-        return quantity.multiply(originalUnitPrice)
-                .subtract(allocatedDiscount);
+        return netAmount;
     }
 
     public BigDecimal getRefundableAmount() {
-        return getNetAmount().add(allocatedTax);
+        return netAmount.add(allocatedTax);
     }
 
-    public String getSaleLineId() {
+    public int getSaleLineId() {
         return saleLineId;
     }
 
-    public String getProductId() {
+    public int getProductId() {
         return productId;
     }
 

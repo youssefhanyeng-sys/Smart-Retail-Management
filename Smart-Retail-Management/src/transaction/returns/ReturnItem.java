@@ -1,23 +1,24 @@
+
 package transaction.returns;
 
 import java.math.BigDecimal;
 
 public final class ReturnItem {
 
-    private final String originalSaleLineId;
+    private final int originalSaleLineId;
     private final BigDecimal returnedQuantity;
     private final BigDecimal refundAmount;
     private final BigDecimal reversedTax;
     private final boolean restock;
 
-    public ReturnItem(String originalSaleLineId,
-                      BigDecimal returnedQuantity,
-                      BigDecimal refundAmount,
-                      BigDecimal reversedTax,
-                      boolean restock) {
+    public ReturnItem(
+            int originalSaleLineId,
+            BigDecimal returnedQuantity,
+            BigDecimal refundAmount,
+            BigDecimal reversedTax,
+            boolean restock) {
 
-        if (originalSaleLineId == null ||
-                originalSaleLineId.isBlank()) {
+        if (originalSaleLineId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid original sale line ID");
         }
@@ -51,7 +52,7 @@ public final class ReturnItem {
         return refundAmount.add(reversedTax);
     }
 
-    public String getOriginalSaleLineId() {
+    public int getOriginalSaleLineId() {
         return originalSaleLineId;
     }
 
