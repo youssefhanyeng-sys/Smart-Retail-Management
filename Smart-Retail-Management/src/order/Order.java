@@ -31,6 +31,13 @@ public class Order {
 
     private final List<OrderItem> items;
 
+    // Any draft edit or discount write invalidates an earlier authorization.
+    private long discountRevision;
+
+    public long getDiscountRevision() {
+        return discountRevision;
+    }
+
     private BigDecimal discountAmount;
     private BigDecimal taxAmount;
 
@@ -241,15 +248,21 @@ public class Order {
                     "Only dine-in orders use table sessions");
         }
 
-        this.tableSessionId = tableSessionId;
+        if (this.tableSessionId != tableSessionId) {
+            this.tableSessionId = tableSessionId;
+            invalidateDiscount();
+        }
     }
 
     public void setCustomerNotes(String notes) {
 
         requireDraft();
 
-        this.customerNotes =
-                notes == null ? "" : notes;
+        String updated = notes == null ? "" : notes;
+        if (!updated.equals(this.customerNotes)) {
+            this.customerNotes = updated;
+            invalidateDiscount();
+        }
     }
 
     public BigDecimal calculateSubtotal() {
@@ -297,6 +310,7 @@ public class Order {
             throw new IllegalArgumentException("Invalid discount approver ID");
         }
 
+        discountRevision++;
         this.discountPolicyId = policyId;
         this.discountApproverId = approverId;
 
@@ -317,6 +331,7 @@ public class Order {
     }
 
     private void invalidateDiscount() {
+        discountRevision++;
 
         this.discountAmount = BigDecimal.ZERO;
         this.approvedDiscount = BigDecimal.ZERO;
