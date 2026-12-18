@@ -71,6 +71,16 @@ public class KitchenTicket {
         this.status = OrderStatus.PAID;
     }
 
+    // Preserve the original timestamps when returning a snapshot to the UI.
+    KitchenTicket(KitchenTicket original) {
+        this(original.ticketId, original.orderId, original.orderNumber,
+                original.pickupName, original.tableNumber, original.queuedAt);
+        this.assignedBaristaId = original.assignedBaristaId;
+        this.startedAt = original.startedAt;
+        this.readyAt = original.readyAt;
+        this.status = original.status;
+    }
+
     public void assignBarista(int employeeId) {
 
         if (employeeId <= 0) {
