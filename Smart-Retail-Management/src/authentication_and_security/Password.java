@@ -21,6 +21,7 @@ public final class Password implements Serializable {
     private static final String PREFIX = "pbkdf2-sha256$" + ITERATIONS + "$";
     private byte[] salt;
     private byte[] hash;
+    private String recoveryVerifier;
 
     public Password(char[] password) {
         changePassword(password);
@@ -34,19 +35,21 @@ public final class Password implements Serializable {
     // Only the storage adapter in this package handles encoded verifiers.
     synchronized String encode() {
         var encoder = Base64.getEncoder();
-        return PREFIX + encoder.encodeToString(salt) + "$" + encoder.encodeToString(hash);
+        String passwordVerifier = PREFIX + encoder.encodeToString(salt) + "$" + encoder.encodeToString(hash);
+        return recoveryVerifier == null ? passwordVerifier : passwordVerifier + "$" + recoveryVerifier;
     }
 
     static Password restore(String encoded) {
         // Never let a file select an arbitrary algorithm, work factor or key size.
-        if (encoded != null && encoded.startsWith(PREFIX) && encoded.length() == PREFIX.length() + 24 + 1 + 44) {
+        if (encoded != null && encoded.startsWith(PREFIX) && encoded.length() <= PREFIX.length() + 24 + 1 + 44 + 1 + 43) {
             String[] parts = encoded.substring(PREFIX.length()).split("\\$", -1);
-            if (parts.length == 2) {
+            if (parts.length == 2 || (parts.length == 3 && parts[2].matches("[A-Za-z0-9_-]{43}"))) {
                 try {
                     var decoder = Base64.getDecoder();
                     byte[] salt = decoder.decode(parts[0]);
                     byte[] hash = decoder.decode(parts[1]);
                     Password restored = new Password(salt, hash);
+                    if (parts.length == 3) restored.recoveryVerifier = parts[2];
                     if (salt.length == SALT_BYTES && hash.length == HASH_BYTES && restored.encode().equals(encoded))
                         return restored;
                 } catch (IllegalArgumentException invalid) {
@@ -70,9 +73,24 @@ public final class Password implements Serializable {
             }
             salt = newSalt;
             hash = newHash;
+            recoveryVerifier = null;
         } finally {
             clear(password);
         }
+    }
+
+    synchronized String issueRecoveryCode() {
+        String code = RecoveryCode.generate();
+        recoveryVerifier = RecoveryCode.verifier(code);
+        return code;
+    }
+
+    synchronized boolean resetWithRecoveryCode(String code, char[] replacement) {
+        if (!RecoveryCode.matches(recoveryVerifier, code)) {
+            return false;
+        }
+        changePassword(replacement);
+        return true;
     }
 
     public synchronized boolean verifyPassword(char[] password) {

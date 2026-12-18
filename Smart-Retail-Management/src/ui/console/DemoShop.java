@@ -91,27 +91,24 @@ public final class DemoShop {
         stock = new InventoryManager(clock, ids, (actor, p) -> authorizedId(actor, p) > 0);
         catalog = new ProductManager((actor, p) -> authorizedId(actor, p) > 0);
         menu = new MenuService(catalog, stock);
-        beansId = generatedId(STOCK_ITEM);
-        String cookiesId = generatedId(STOCK_ITEM);
+        beansId = stock.createStockItem(manager, "Beans", MeasurementUnit.GRAM,
+                valueOf(100), valueOf(1000), false).getStockId();
+        String cookiesId = stock.createStockItem(manager, "Cookies", MeasurementUnit.PIECE,
+                valueOf(5), valueOf(20), false).getStockId();
         stockIds = Map.of("beans", beansId, "cookies", cookiesId);
-        stock.addStockItem(manager, new StockItem(beansId, "Beans", MeasurementUnit.GRAM,
-                valueOf(100), valueOf(1000), false));
-        stock.addStockItem(manager, new StockItem(cookiesId, "Cookies", MeasurementUnit.PIECE,
-                valueOf(5), valueOf(20), false));
         receive("beans", 1000);
         receive("cookies", 20);
-        String categoryId = generatedId(PRODUCT_CATEGORY);
-        catalog.addCategory(manager, new Category(categoryId, "Cafe", ""));
-        coffee = new MenuItem(String.valueOf(ids.nextId(PRODUCT)), "COF", "Coffee", "", categoryId,
-                valueOf(50), null, 3);
-        regularVariant = addSize("Regular", 50, 10);
-        largeVariant = addSize("Large", 65, 15);
+        String categoryId = catalog.createCategory(manager, ids, "Cafe", "").getCategoryId();
+        regularVariant = createSize("Regular", 50, 10);
+        largeVariant = createSize("Large", 65, 15);
         shot = new DrinkOption(generatedId(DRINK_OPTION), "Extra shot", TEN, 1,
                 List.of(new RecipeAdjustment(beansId, valueOf(5))));
-        coffee.addOptionGroup(new OptionGroup(generatedId(OPTION_GROUP), "Extras", 0, 1, false, List.of(shot)));
-        catalog.addProduct(manager, coffee);
-        catalog.addProduct(manager, new UnitProduct(String.valueOf(ids.nextId(PRODUCT)),
-                "CK", "Cookie", "", categoryId, valueOf(25), null, cookiesId));
+        OptionGroup extras = new OptionGroup(
+                generatedId(OPTION_GROUP), "Extras", 0, 1, false, List.of(shot));
+        coffee = catalog.createMenuItem(manager, ids, "COF", "Coffee", "", categoryId,
+                valueOf(50), null, 3, List.of(regularVariant, largeVariant), List.of(extras));
+        catalog.createUnitProduct(manager, ids, "CK", "Cookie", "", categoryId,
+                valueOf(25), null, cookiesId);
     }
 
     private String generatedId(IdGenerator.Category category) {
@@ -146,12 +143,10 @@ public final class DemoShop {
         public BigDecimal cashierLimit(Order order) { return ZERO; }
     }
 
-    private DrinkVariant addSize(String size, int price, int grams) {
+    private DrinkVariant createSize(String size, int price, int grams) {
         Recipe recipe = new Recipe(generatedId(RECIPE), size + " coffee");
         recipe.addIngredient(new RecipeItem(beansId, valueOf(grams)));
-        DrinkVariant variant = new DrinkVariant(generatedId(DRINK_VARIANT), size, valueOf(price), recipe);
-        coffee.addVariant(variant);
-        return variant;
+        return new DrinkVariant(generatedId(DRINK_VARIANT), size, valueOf(price), recipe);
     }
 
     void receive(String key, int quantity) {
