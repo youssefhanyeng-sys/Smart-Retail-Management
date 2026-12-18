@@ -15,6 +15,8 @@ public final class SaleItem {
     private final BigDecimal allocatedTax;
     private final BigDecimal recordedCost;
 
+    private final BigDecimal netAmount;
+
     public SaleItem(String saleLineId,
                     String productId,
                     String productName,
@@ -52,11 +54,13 @@ public final class SaleItem {
             throw new IllegalArgumentException("Invalid discount");
         }
 
-        if (allocatedTax == null || allocatedTax.signum() < 0) {
+        if (allocatedTax == null ||
+                allocatedTax.signum() < 0) {
             throw new IllegalArgumentException("Invalid tax");
         }
 
-        if (recordedCost == null || recordedCost.signum() < 0) {
+        if (recordedCost == null ||
+                recordedCost.signum() < 0) {
             throw new IllegalArgumentException("Invalid recorded cost");
         }
 
@@ -83,15 +87,41 @@ public final class SaleItem {
         this.allocatedDiscount = allocatedDiscount;
         this.allocatedTax = allocatedTax;
         this.recordedCost = recordedCost;
+
+        this.netAmount = grossAmount.subtract(allocatedDiscount);
+    }
+
+    // Creates an immutable snapshot of the posted monetary amounts.
+
+    SaleItem(SaleItem original,
+             BigDecimal postedNetAmount,
+             BigDecimal postedDiscount,
+             BigDecimal postedTax) {
+
+        this.saleLineId = original.saleLineId;
+        this.productId = original.productId;
+        this.productName = original.productName;
+        this.variantDescription = original.variantDescription;
+        this.selectedOptions = original.selectedOptions;
+        this.quantity = original.quantity;
+        this.originalUnitPrice = original.originalUnitPrice;
+        this.recordedCost = original.recordedCost;
+
+        this.netAmount = postedNetAmount;
+        this.allocatedDiscount = postedDiscount;
+        this.allocatedTax = postedTax;
+    }
+
+    public BigDecimal getGrossAmount() {
+        return netAmount.add(allocatedDiscount);
     }
 
     public BigDecimal getNetAmount() {
-        return quantity.multiply(originalUnitPrice)
-                .subtract(allocatedDiscount);
+        return netAmount;
     }
 
     public BigDecimal getRefundableAmount() {
-        return getNetAmount().add(allocatedTax);
+        return netAmount.add(allocatedTax);
     }
 
     public String getSaleLineId() {
