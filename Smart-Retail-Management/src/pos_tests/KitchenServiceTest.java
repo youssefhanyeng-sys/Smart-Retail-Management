@@ -70,6 +70,7 @@ public class KitchenServiceTest {
         passed = 0;
         KitchenService service = new KitchenService(new IdGenerator(), KitchenServiceTest::authorize);
         Order first = drink(41, OrderType.TAKEAWAY);
+        first.setCustomerNotes("Use a lid");
         reject(IllegalStateException.class, () -> service.enqueueOrder(first, 0), "Reject draft");
         Order retail = new Order(99, 199, "Guest", 7, OrderType.TAKEAWAY, BigDecimal.ZERO);
         retail.addItem(new OrderItem(1, new UnitProduct("M", "MUG", "Mug", "", "G",
@@ -90,6 +91,16 @@ public class KitchenServiceTest {
         reject(IllegalArgumentException.class, () -> service.enqueueOrder(second, 0), "Dine-in needs table");
         int secondId = service.enqueueOrder(second, 5).getTicketId();
         List<KitchenTicket> queue = service.getPendingTickets();
+        reject(SecurityException.class, () -> service.getPreparationBoard(guest), "Reject guest board");
+        reject(SecurityException.class, () -> service.getPreparationBoard(cashier), "Require kitchen access");
+        var board = service.getPreparationBoard(barista);
+        check(board.size() == 2 && board.getFirst().orderNumber() == 141
+                && board.getLast().tableNumber() == 5, "Board order and table numbers");
+        var line = board.getFirst().lines().getFirst();
+        check(line.product().equals("Coffee") && line.size().equals("Small")
+                && board.getFirst().notes().equals("Use a lid"), "Preparation details");
+        reject(UnsupportedOperationException.class, board::clear, "Protect kitchen board");
+        reject(UnsupportedOperationException.class, board.getFirst().lines()::clear, "Protect preparation lines");
         check(queue.get(0).getTicketId() == id && queue.get(1).getTicketId() == secondId, "Queue order");
         check(queue.get(1).getTableNumber() == 5, "Table number differs from session ID");
         reject(UnsupportedOperationException.class, queue::clear, "Protect pending list");
@@ -102,12 +113,16 @@ public class KitchenServiceTest {
         service.assignTicket(barista, id);
         reject(SecurityException.class, () -> service.startOrder(other, id), "Reject wrong barista");
         active = false;
+        reject(SecurityException.class, () -> service.getPreparationBoard(barista), "Recheck read access");
         reject(SecurityException.class, () -> service.startOrder(barista, id), "Recheck active permission");
         active = true;
         reject(IllegalStateException.class, () -> service.markOrderReady(barista, id), "Reject skipping preparation");
         check(first.getStatus() == OrderStatus.PAID && service.getPendingTickets().get(0).getStartedAt() == null,
                 "Rejected transitions preserve both records");
         service.startOrder(barista, id);
+        check(board.getFirst().status() == OrderStatus.PAID
+                && service.getPreparationBoard(barista).getFirst().status() == OrderStatus.PREPARING,
+                "Board snapshots are independent");
         KitchenTicket started = service.getPendingTickets().get(0);
         check(started.getStatus() == OrderStatus.PREPARING && first.getStatus() == started.getStatus(),
                 "Preparation synchronized");

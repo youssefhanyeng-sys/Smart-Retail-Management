@@ -1,6 +1,7 @@
 package persistence;
 
 import order.Order;
+import authentication_and_security.EmployeeRecord;
 import payment.PaymentResult;
 import product.MenuItem;
 import product.WeightedProduct;
@@ -12,27 +13,34 @@ import java.util.TreeMap;
 import static persistence.SnapshotTables.Table.*;
 
 /** Encode scalar fields and foreign keys only. */
-final class SnapshotWriter {
+public final class SnapshotWriter {
+    private final SnapshotTables tables = new SnapshotTables();
+
     private SnapshotWriter() {}
 
+    public void writeEmployee(EmployeeRecord r) {
+        tables.add(EMPLOYEES, r.id(), r.role(), r.fullName(), r.phone(), r.email(), r.username(),
+                r.salary(), r.hireDate(), r.active(), r.verifier());
+    }
+
     static SnapshotTables encode(AppState state) {
-        SnapshotTables t = new SnapshotTables();
+        SnapshotWriter writer = new SnapshotWriter();
+        SnapshotTables t = writer.tables;
         counters(t, "id", state.getIdCounters());
         counters(t, "order", state.getOrderCounters());
         counters(t, "receipt", state.getReceiptCounters());
         int shiftPosition = 0;
         for (var shift : state.getShifts()) {
-            if (shift.getShiftId() != null) {
-                throw new UnsupportedOperationException("Shift file storage is pending");
-            }
-            t.add(SHIFTS, shiftPosition++);
+            t.add(SHIFTS, shiftPosition++, shift.getShiftId(), shift.getEmployeeId(), shift.getStartTime(),
+                    shift.getOpeningCash(), shift.getEndTime(), shift.getClosingCash());
+        }
+        for (var employee : state.getEmployees()) {
+            EmployeeRecord.writeTo(employee, writer);
         }
         int auditPosition = 0;
         for (var log : state.getAuditLogs()) {
-            if (log.getLogId() != null) {
-                throw new UnsupportedOperationException("Audit log file storage is pending");
-            }
-            t.add(AUDIT_LOGS, auditPosition++);
+            t.add(AUDIT_LOGS, auditPosition++, log.getLogId(), log.getEmployeeId(), log.getAction(),
+                    log.getEntityId(), log.getTimestamp());
         }
         for (var c : state.getCategories()) t.add(CATEGORIES, c.getCategoryId(), c.getName(), c.getDescription(), c.isActive());
         for (var recipe : state.getRecipes()) {

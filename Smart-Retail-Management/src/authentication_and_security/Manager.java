@@ -8,6 +8,10 @@ import java.util.Set;
 import static authentication_and_security.Permission.*;
 
 public final class Manager extends Employee {
+    Manager(EmployeeRecord stored) {
+        super(stored);
+    }
+
     private static final Set<Permission> PERMISSIONS = EnumSet.of(
             MANAGE_EMPLOYEES, MANAGE_PRODUCTS, MANAGE_RECIPES, MANAGE_INVENTORY,
             MANAGE_SUPPLIERS, RECORD_PURCHASE, PROCESS_SALE, APPROVE_DISCOUNT,

@@ -4,6 +4,9 @@
 !.env.example
 
 # Generated output and caches
+/data/
+/Smart-Retail-Management/data/
+/Smart-Retail-Management/src/data/
 *.log
 *.class
 *.pyc

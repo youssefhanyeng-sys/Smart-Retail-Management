@@ -87,6 +87,10 @@ public class CsvFileHandler {
 
     /** Write a complete table before replacing the target. Snapshot publication belongs to FileDataStore. */
     public void writeRows(Path file, List<List<String>> rows) throws IOException {
+        writeRows(file, rows, false);
+    }
+
+    void writeRows(Path file, List<List<String>> rows, boolean confidential) throws IOException {
         if (rows.isEmpty() || rows.get(0).isEmpty()) {
             throw new IllegalArgumentException("A CSV header is required");
         }
@@ -94,6 +98,7 @@ public class CsvFileHandler {
         Path target = file.toAbsolutePath();
         Path temp = Files.createTempFile(target.getParent(), ".csv-", ".tmp");
         try {
+            if (confidential) PrivateFile.restrict(temp);
             try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 int record = 0;
                 for (List<String> row : rows) {

@@ -1,4 +1,3 @@
-
 package missing_values;
 
 import java.util.Scanner;
@@ -26,62 +25,7 @@ public class InputValidator {
 
             try {
 
-                if (content == null || content.trim().isEmpty()) {
-                    throw new Missing_anything("Input is missing");
-                }
-
-                switch (type) {
-
-                    case NAME:
-                        if (!content.matches("[a-zA-Z ]+")) {
-                            throw new Missing_anything("Invalid name");
-                        }
-                        break;
-
-                    case NUMBER:
-                        if (!content.matches("[0-9]+")) {
-                            throw new Missing_anything("Invalid number");
-                        }
-                        break;
-
-                    case ID:
-                        if (!content.matches("[0-9]+")) {
-                            throw new Missing_anything("Invalid ID");
-                        }
-                        break;
-
-                    case PHONE:
-                        if (!content.matches("01[0125][0-9]{8}")) {
-                            throw new Missing_anything("Invalid phone");
-                        }
-                        break;
-
-                    case EMAIL:
-                        if (!content.matches(
-                                "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")) {
-
-                            throw new Missing_anything("Invalid email");
-                        }
-                        break;
-
-                    case CUSTOMER_ID:
-
-                        content = content.strip();
-
-                        if (!content.matches(
-                                "(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
-
-                            throw new Missing_anything(
-                                    "Invalid customer ID. Enter a UUID."
-                            );
-                        }
-
-                        content = content.toLowerCase(Locale.ROOT);
-
-                        break;
-                }
-
-                return content;
+                return validate(type, content);
 
             } catch (Missing_anything e) {
 
@@ -91,5 +35,65 @@ public class InputValidator {
                 content = InputValidator.readAgain(type);
             }
         }
+    }
+
+    /** Validate once. Swing and other non-console callers must never wait for stdin. */
+    public static String validate(InputType type, String content) throws Missing_anything {
+        if (content == null || content.trim().isEmpty()) {
+            throw new Missing_anything("Input is missing");
+        }
+
+        switch (type) {
+
+            case NAME:
+                if (!content.matches("[a-zA-Z ]+")) {
+                    throw new Missing_anything("Invalid name");
+                }
+                break;
+
+            case NUMBER:
+                if (!content.matches("[0-9]+")) {
+                    throw new Missing_anything("Invalid number");
+                }
+                break;
+
+            case ID:
+                if (!content.matches("[0-9]+")) {
+                    throw new Missing_anything("Invalid ID");
+                }
+                break;
+
+            case PHONE:
+                if (!content.matches("01[0125][0-9]{8}")) {
+                    throw new Missing_anything("Invalid phone");
+                }
+                break;
+
+            case EMAIL:
+                if (!content.matches(
+                        "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")) {
+
+                    throw new Missing_anything("Invalid email");
+                }
+                break;
+
+            case CUSTOMER_ID:
+
+                content = content.strip();
+
+                if (!content.matches(
+                        "(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+
+                    throw new Missing_anything(
+                            "Invalid customer ID. Enter a UUID."
+                    );
+                }
+
+                content = content.toLowerCase(Locale.ROOT);
+
+                break;
+        }
+
+        return content;
     }
 }
