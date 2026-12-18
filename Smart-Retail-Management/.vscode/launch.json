@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Run Table Availability",
+      "request": "launch",
+      "mainClass": "ui.gui.TableManagementScreen",
+      "classPaths": [
+        "${workspaceFolder}/bin"
+      ],
+      "preLaunchTask": "Compile Table Availability",
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "java",
+      "request": "launch",
+      "name": "Run App Only",
+      "mainClass": "App",
+      "classPaths": [
+        "${workspaceFolder}/bin"
+      ],
+      "preLaunchTask": "Compile App Only",
+      "console": "integratedTerminal"
+    }
+  ]
+}

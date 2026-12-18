@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Compile App Only",
+      "type": "process",
+      "command": "/opt/homebrew/bin/javac",
+      "args": [
+        "-d",
+        "bin",
+        "-sourcepath",
+        "src",
+        "src/App.java"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Compile Table Availability",
+      "type": "process",
+      "command": "/opt/homebrew/bin/javac",
+      "args": [
+        "-d",
+        "bin",
+        "-sourcepath",
+        "src",
+        "src/ui/gui/TableManagementScreen.java"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
