@@ -16,6 +16,7 @@ public final class Cashier extends Employee {
     }
     @Override
     public boolean hasPermission(Permission p) {
+
         return isActive() && (p == PROCESS_SALE || p == PROCESS_REFUND);
     }
 }
