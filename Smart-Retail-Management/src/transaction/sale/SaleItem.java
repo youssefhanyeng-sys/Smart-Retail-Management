@@ -1,4 +1,3 @@
-
 package transaction.sale;
 
 import java.math.BigDecimal;
@@ -46,55 +45,42 @@ public final class SaleItem {
             throw new IllegalArgumentException("Invalid quantity");
         }
 
-        if (originalUnitPrice == null ||
-                originalUnitPrice.signum() < 0) {
+        if (originalUnitPrice == null || originalUnitPrice.signum() < 0) {
             throw new IllegalArgumentException("Invalid unit price");
         }
 
-        if (allocatedDiscount == null ||
-                allocatedDiscount.signum() < 0) {
+        if (allocatedDiscount == null || allocatedDiscount.signum() < 0) {
             throw new IllegalArgumentException("Invalid discount");
         }
 
-        if (allocatedTax == null ||
-                allocatedTax.signum() < 0) {
+        if (allocatedTax == null || allocatedTax.signum() < 0) {
             throw new IllegalArgumentException("Invalid tax");
         }
 
-        if (recordedCost == null ||
-                recordedCost.signum() < 0) {
+        if (recordedCost == null || recordedCost.signum() < 0) {
             throw new IllegalArgumentException("Invalid recorded cost");
         }
 
-        BigDecimal grossAmount =
-                quantity.multiply(originalUnitPrice);
+        BigDecimal grossAmount = quantity.multiply(originalUnitPrice);
 
         if (allocatedDiscount.compareTo(grossAmount) > 0) {
-            throw new IllegalArgumentException(
-                    "Discount exceeds gross amount");
+            throw new IllegalArgumentException("Discount exceeds gross amount");
         }
 
         this.saleLineId = saleLineId;
         this.productId = productId;
         this.productName = productName;
-
-        this.variantDescription =
-                variantDescription == null ? "" : variantDescription;
-
-        this.selectedOptions =
-                selectedOptions == null ? "" : selectedOptions;
-
+        this.variantDescription = variantDescription == null ? "" : variantDescription;
+        this.selectedOptions = selectedOptions == null ? "" : selectedOptions;
         this.quantity = quantity;
         this.originalUnitPrice = originalUnitPrice;
         this.allocatedDiscount = allocatedDiscount;
         this.allocatedTax = allocatedTax;
         this.recordedCost = recordedCost;
-
         this.netAmount = grossAmount.subtract(allocatedDiscount);
     }
 
     // Creates an immutable snapshot of the posted monetary amounts.
-
     SaleItem(SaleItem original,
              BigDecimal postedNetAmount,
              BigDecimal postedDiscount,
