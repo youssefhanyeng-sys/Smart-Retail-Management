@@ -65,7 +65,17 @@ public final class BackupManager {
             try (var files = Files.newDirectoryStream(source)) {
                 for (Path file : files) {
                     requireFile(file);
-                    Files.copy(file, staging.resolve(file.getFileName()), LinkOption.NOFOLLOW_LINKS);
+                    Path target = staging.resolve(file.getFileName());
+                    if (file.getFileName().toString().equals(SnapshotTables.Table.EMPLOYEES.file)) {
+                        Files.createFile(target);
+                        PrivateFile.restrict(target);
+                        try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
+                             var out = Files.newOutputStream(target)) {
+                            in.transferTo(out);
+                        }
+                    } else {
+                        Files.copy(file, target, LinkOption.NOFOLLOW_LINKS);
+                    }
                 }
             }
             if (verify(staging) != version || !manifestHash.equals(sha256(staging.resolve(MANIFEST)))) {

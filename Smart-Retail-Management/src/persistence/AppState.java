@@ -16,11 +16,13 @@ import util.IdGenerator;
 
 // Mina - Business and Employee Management
 import authentication_and_security.Employee;
+import authentication_and_security.EmployeeRecord;
+import authentication_and_security.Permission;
 import Shifts.Shift;
 import Shifts.AuditLog;
 import Setup.CoffeeShop;
 
-// Moaz - Products and Inventory
+// Moaaz - Products and Inventory
 import product.Product;
 import product.Category;
 import product.Recipe;
@@ -134,10 +136,10 @@ public class AppState {
      * stable during copying. Validation and version increments happen separately.
      */
     public synchronized AppState createSnapshot() {
-        if (!employees.isEmpty()) {
-            throw new UnsupportedOperationException("Employee snapshot support is pending");
-        }
         AppState copy = new AppState(getIdCounters());
+        for (Employee employee : employees) {
+            copy.employees.add(EmployeeRecord.copyOf(employee));
+        }
         copy.version = version;
         copy.orderCounters.putAll(orderCounters);
         copy.receiptCounters.putAll(receiptCounters);
@@ -460,7 +462,21 @@ public class AppState {
 
     /** Entity IDs are independent of the daily display numbers below. */
     public synchronized int nextId(IdGenerator.Category category) {
+        if (category == IdGenerator.Category.SHIFT) {
+            // Older stores could post sales and returns without storing the shift itself.
+            // Reserve their IDs here so reading a legacy snapshot leaves its counters unchanged.
+            int highest = 0;
+            for (Transaction transaction : transactions)
+                highest = Math.max(highest, postedShiftId(transaction));
+            if (highest > 0) reserveId(category, highest);
+        }
         return idGenerator.nextId(category);
+    }
+
+    private static int postedShiftId(Transaction transaction) {
+        if (transaction instanceof Sale sale) return sale.getShiftId();
+        if (transaction instanceof Return refund) return refund.getShiftId();
+        return 0;
     }
 
     public synchronized Map<IdGenerator.Category, Integer> getIdCounters() {
@@ -537,10 +553,51 @@ public class AppState {
 
     /** Checks keys, compatible parent links, quantities and recorded balances. */
     public boolean validateReferences() {
-        return hasUniqueRecordIds()
+        return hasValidStaff()
+                && hasUniqueRecordIds()
                 && hasValidInventory()
                 && hasValidOrderLinks()
                 && hasValidTransactions();
+    }
+
+    private boolean hasValidStaff() {
+        Map<String, Employee> staff = new HashMap<>();
+        Set<String> usernames = new HashSet<>();
+        for (Employee employee : employees) {
+            if (staff.putIfAbsent(employee.getEmployeeId(), employee) != null
+                    || !usernames.add(employee.getUsername())) return false;
+        }
+        Map<String, Shift> byId = new HashMap<>();
+        Set<String> onDuty = new HashSet<>();
+        for (Shift shift : shifts) {
+            if (shift.getShiftId() == null) continue;
+            Employee employee = staff.get(shift.getEmployeeId());
+            if (employee == null || byId.putIfAbsent(shift.getShiftId(), shift) != null) return false;
+            if (!shift.isClosed() && (!employee.hasPermission(Permission.PROCESS_SALE)
+                    || !onDuty.add(shift.getEmployeeId()))) return false;
+        }
+        for (Transaction transaction : transactions) {
+            Shift shift = byId.get(Integer.toString(postedShiftId(transaction)));
+            if (shift != null && !shift.getEmployeeId().equals(Integer.toString(transaction.getEmployeeId())))
+                return false;
+        }
+        Set<String> logIds = new HashSet<>();
+        for (AuditLog log : auditLogs) {
+            if (log.getLogId() == null) continue; // Legacy empty slots.
+            if (!logIds.add(log.getLogId()) || !staff.containsKey(log.getEmployeeId())) return false;
+            switch (log.getAction()) {
+                case ADD, EDIT, DISABLE, SALARY, PASSWORD -> {
+                    if (!staff.containsKey(log.getEntityId())) return false;
+                }
+                case OPEN, CLOSE -> {
+                    Shift shift = byId.get(log.getEntityId());
+                    if (shift == null || !shift.getEmployeeId().equals(log.getEmployeeId())) return false;
+                    if (log.getAction() == AuditLog.Action.CLOSE && !shift.isClosed()) return false;
+                }
+                default -> { }
+            }
+        }
+        return true;
     }
 
     private boolean hasUniqueRecordIds() {

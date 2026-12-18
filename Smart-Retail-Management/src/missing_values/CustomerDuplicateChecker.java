@@ -37,12 +37,15 @@ public class CustomerDuplicateChecker {
         }
     }
 
-    private static void requireUnique(
+    public static void requireUnique(
             InputType type,
             String value,
             Collection<Customer> customers,
             Integer currentCustomerId
     ) throws Duplicating_anything {
+        if (type != InputType.PHONE && type != InputType.EMAIL) {
+            throw new IllegalArgumentException("Duplicate checking supports phone and email only.");
+        }
 
         for (Customer existing : customers) {
 

@@ -3,10 +3,12 @@ package kitchen;
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
 import order.Order;
+import order.OrderItem;
 import order.OrderStatus;
 import order.OrderType;
 import util.IdGenerator;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,6 +67,40 @@ public final class KitchenService {
         return tickets.values().stream()
                 .filter(ticket -> ticket.getStatus() != OrderStatus.COMPLETED)
                 .map(KitchenTicket::new).toList();
+    }
+
+    // The board never receives a mutable order, customer account or payment details.
+    public record PreparationLine(BigDecimal quantity, String product, String size,
+                                  List<String> options, String instructions) {
+        public PreparationLine { options = List.copyOf(options); }
+
+        private static PreparationLine from(OrderItem line) {
+            var variant = line.getSelectedVariant();
+            var options = line.getOptions().stream()
+                    .map(option -> option.getQuantity() + " × " + option.getOption().getName()).toList();
+            return new PreparationLine(line.getQuantity(), line.getProduct().getName(),
+                    variant == null ? "" : variant.getSizeName(), options, line.getSpecialInstructions());
+        }
+    }
+
+    public record PreparationTicket(int ticketId, int orderNumber, String pickupName, int tableNumber,
+                                    OrderStatus status, LocalDateTime queuedAt, String notes,
+                                    List<PreparationLine> lines) {
+        public PreparationTicket { lines = List.copyOf(lines); }
+    }
+
+    public synchronized List<PreparationTicket> getPreparationBoard(Employee actor) {
+        requireBarista(actor);
+        return tickets.values().stream()
+                .filter(ticket -> ticket.getStatus() != OrderStatus.COMPLETED)
+                .map(ticket -> {
+                    checkStatus(ticket);
+                    Order order = orders.get(ticket.getOrderId());
+                    return new PreparationTicket(ticket.getTicketId(), ticket.getOrderNumber(),
+                            ticket.getPickupName(), ticket.getTableNumber(), ticket.getStatus(),
+                            ticket.getQueuedAt(), order.getCustomerNotes(),
+                            order.getItems().stream().map(PreparationLine::from).toList());
+                }).toList();
     }
 
     public synchronized List<KitchenTicket> getPreparationHistory() {

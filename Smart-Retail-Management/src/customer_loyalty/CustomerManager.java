@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 
 import missing_values.CustomerDuplicateChecker;
+import missing_values.Duplicating_anything;
+import missing_values.Missing_anything;
 import missing_values.InputType;
 import missing_values.InputValidator;
 import util.IdGenerator;
@@ -126,5 +128,34 @@ public class CustomerManager {
 
     public synchronized List<Customer> listCustomers() {
         return List.copyOf(customers.values());
+    }
+
+    /** Check all fields under the same lock before issuing an ID or changing a record. */
+    public synchronized Customer saveProfile(Integer id, String name, String phone, String email) {
+        if (id != null && !findById(id).getActive()) {
+            throw new IllegalArgumentException("This customer is inactive.");
+        }
+        try {
+            name = InputValidator.validate(InputType.NAME, name == null ? null : name.strip());
+            phone = InputValidator.validate(InputType.PHONE, phone == null ? null : phone.strip());
+            email = InputValidator.validate(InputType.EMAIL, email == null ? null : email.strip());
+            CustomerDuplicateChecker.requireUnique(InputType.PHONE, phone, customers.values(), id);
+            CustomerDuplicateChecker.requireUnique(InputType.EMAIL, email, customers.values(), id);
+        } catch (Missing_anything | Duplicating_anything invalid) {
+            throw new IllegalArgumentException(invalid.getMessage(), invalid);
+        }
+        if (id == null) return registerCustomer(name, phone, email);
+        updateCustomer(id, name, phone, email);
+        return findById(id);
+    }
+
+    public synchronized List<Customer> searchActive(String nameOrPhone) {
+        String term = nameOrPhone.strip().toLowerCase(Locale.ROOT);
+        return customers.values().stream().filter(Customer::getActive)
+                .filter(c -> c.getFullName().toLowerCase(Locale.ROOT).contains(term)
+                        || c.getPhone().contains(term))
+                .sorted(java.util.Comparator.comparing(Customer::getFullName, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparingInt(Customer::getCustomerId))
+                .toList();
     }
 }
