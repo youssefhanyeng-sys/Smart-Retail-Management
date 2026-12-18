@@ -1,18 +1,25 @@
+
 package missing_values;
+
 import java.util.Scanner;
+import java.util.Locale;
 
 public class InputValidator {
 
     private static final Scanner input = new Scanner(System.in);
 
-public static String readLine(String prompt) {
-    System.out.print(prompt);
-    return input.nextLine();
-}
+    public static String readLine(String prompt) {
 
-public static String readAgain(InputType type) {
-    return readLine("Enter " + type + " again: ");
-}
+        System.out.print(prompt);
+
+        return input.nextLine();
+    }
+
+    public static String readAgain(InputType type) {
+
+        return readLine("Enter " + type + " again: ");
+    }
+
     public static String check(InputType type, String content) {
 
         while (true) {
@@ -48,19 +55,30 @@ public static String readAgain(InputType type) {
                             throw new Missing_anything("Invalid phone");
                         }
                         break;
-                        case EMAIL:
-                            if (!content.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")) {
-                                throw new Missing_anything("Invalid email");
-                                }
-                                    break;
+
+                    case EMAIL:
+                        if (!content.matches(
+                                "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")) {
+
+                            throw new Missing_anything("Invalid email");
+                        }
+                        break;
 
                     case CUSTOMER_ID:
+
                         content = content.strip();
-                        if (!content.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
-                            throw new Missing_anything("Invalid customer ID. Enter a UUID.");
+
+                        if (!content.matches(
+                                "(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+
+                            throw new Missing_anything(
+                                    "Invalid customer ID. Enter a UUID."
+                            );
                         }
-                        content = content.toLowerCase(java.util.Locale.ROOT);
-                        break;                  
+
+                        content = content.toLowerCase(Locale.ROOT);
+
+                        break;
                 }
 
                 return content;
@@ -69,7 +87,8 @@ public static String readAgain(InputType type) {
 
                 System.out.println("Incorrect Syntax");
                 System.out.println(e.getMessage());
-                 content = InputValidator.readAgain(type);
+
+                content = InputValidator.readAgain(type);
             }
         }
     }
