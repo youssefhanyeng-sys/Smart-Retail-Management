@@ -1,0 +1,60 @@
+package store;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The basket at a till. It keeps only product, size and option IDs, so the
+ * store prices every line again from the saved menu at checkout.
+ */
+public final class Cart {
+    public record Line(String productId, String variantId, Map<String, Integer> options,
+                       int quantity, String notes) {
+        public Line {
+            if (productId == null || productId.isBlank()) throw new IllegalArgumentException("Choose a product.");
+            if (quantity <= 0) throw new IllegalArgumentException("Quantity must be at least 1.");
+            options = Map.copyOf(options == null ? Map.of() : new LinkedHashMap<>(options));
+            notes = notes == null ? "" : notes.strip();
+        }
+
+        public Line withQuantity(int quantity) {
+            return new Line(productId, variantId, options, quantity, notes);
+        }
+    }
+
+    private final List<Line> lines = new ArrayList<>();
+    private String pickupName = "";
+
+    public void add(Line line) {
+        lines.add(java.util.Objects.requireNonNull(line));
+    }
+
+    public void remove(int index) {
+        lines.remove(index);
+    }
+
+    public void setQuantity(int index, int quantity) {
+        if (quantity <= 0) {
+            lines.remove(index);
+        } else {
+            lines.set(index, lines.get(index).withQuantity(quantity));
+        }
+    }
+
+    public List<Line> lines() { return List.copyOf(lines); }
+
+    public boolean isEmpty() { return lines.isEmpty(); }
+
+    public String getPickupName() { return pickupName; }
+
+    public void setPickupName(String name) {
+        pickupName = name == null ? "" : name.strip();
+    }
+
+    public void clear() {
+        lines.clear();
+        pickupName = "";
+    }
+}

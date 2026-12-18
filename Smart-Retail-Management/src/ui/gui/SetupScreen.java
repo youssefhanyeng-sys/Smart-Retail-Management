@@ -4,7 +4,6 @@ import Setup.StoreSettings;
 import ui.StoreSetup;
 import javax.swing.*;
 import java.awt.*;
-import java.time.format.DateTimeParseException;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
@@ -19,6 +18,9 @@ public class SetupScreen extends JPanel {
     private final JCheckBox loyalty = new JCheckBox("Enable loyalty");
     private final JButton save = new JButton("Save settings");
     private boolean saving;
+    // Tests replace the dialog to read the message without a modal window.
+    Consumer<String> invalidSetting = message -> JOptionPane.showMessageDialog(this, message,
+            "Invalid store settings", JOptionPane.WARNING_MESSAGE);
 
     public SetupScreen(StoreSetup setup, Runnable onSaved) {
         this(setup, settings -> onSaved.run());
@@ -30,8 +32,8 @@ public class SetupScreen extends JPanel {
         loyalty.setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(24, 28, 24, 28));
         field("Currency code (e.g. EGP)", currency);
-        field("Opening time (HH:mm)", opening);
-        field("Closing time (HH:mm)", closing);
+        field("Opening time (24-hour, e.g. 8:00)", opening);
+        field("Closing time (24-hour, 24:00 = midnight)", closing);
         field("Tax (%)", tax);
         field("Maximum cashier discount (%)", discount);
         field("Expiry warning days", days);
@@ -64,9 +66,21 @@ public class SetupScreen extends JPanel {
         try {
             settings = StoreSetup.parse(currency.getText(), opening.getText(), closing.getText(),
                     tax.getText(), discount.getText(), days.getText(), footer.getText(), loyalty.isSelected());
-        } catch (DateTimeParseException | IllegalArgumentException | ArithmeticException invalid) {
-            JOptionPane.showMessageDialog(this, "Check the currency code, 24-hour times, percentages "
-                    + "(0–100) and whole days (0 or more).", "Invalid settings", JOptionPane.WARNING_MESSAGE);
+        } catch (StoreSetup.InvalidSetting invalid) {
+            JTextField input = switch (invalid.field()) {
+                case CURRENCY -> currency;
+                case OPENING -> opening;
+                case CLOSING -> closing;
+                case TAX -> tax;
+                case DISCOUNT -> discount;
+                case EXPIRY_DAYS -> days;
+            };
+            input.requestFocusInWindow();
+            input.selectAll();
+            invalidSetting.accept(invalid.getMessage());
+            return;
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            invalidSetting.accept("Check the store settings and try again.");
             return;
         }
         saving = true;

@@ -3,7 +3,6 @@ package ui.console;
 import Setup.StoreSettings;
 import ui.StoreSetup;
 import java.io.IOException;
-import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import customer_loyalty.Customer;
 import customer_loyalty.CustomerManager;
@@ -30,13 +29,12 @@ public class ConsoleUI {
                 System.out.println("Existing snapshot has no store settings. Setup skipped to protect saved data.");
                 return;
             }
-            System.out.printf("Store loaded | %s | %s to %s%n", settings.getCurrency(),
-                    settings.getOpeningTime(), settings.getClosingTime());
-            System.out.println("Staff login is pending. Use --demo for an isolated checkout.");
-            publicMenu(setup);
+            System.out.printf("Store loaded | %s | %s%n", settings.getCurrency(), StoreSetup.formatHours(settings));
         } catch (NoSuchElementException endOfInput) {
             System.out.println("Setup cancelled. Nothing saved.");
+            return;
         }
+        new StaffConsole(setup).run();
     }
 
     private static boolean configure(StoreSetup setup) throws IOException {
@@ -44,7 +42,8 @@ public class ConsoleUI {
         while (yes("Configure store now? (y/n): ")) {
             try {
                 StoreSettings settings = StoreSetup.parse(read("Currency code (e.g. EGP): "),
-                        read("Opening time (HH:mm): "), read("Closing time (HH:mm): "),
+                        read("Opening time (24-hour, e.g. 8:00): "),
+                        read("Closing time (24-hour, 24:00 = midnight): "),
                         read("Tax (%): "), read("Maximum cashier discount (%): "),
                         read("Expiry warning days: "), read("Receipt footer (optional): "),
                         yes("Enable loyalty? (y/n): "));
@@ -52,10 +51,10 @@ public class ConsoleUI {
                 setup.save(settings);
                 System.out.println("Store settings saved.");
                 return true;
-            } catch (DateTimeParseException invalidTime) {
-                System.out.println("Use a 24-hour time such as 08:30.");
+            } catch (StoreSetup.InvalidSetting invalid) {
+                System.out.println(invalid.getMessage() + " Nothing was saved; enter the settings again.");
             } catch (IllegalArgumentException | ArithmeticException invalid) {
-                System.out.println("Invalid store settings. Check the currency, percentages (0 to 100) and days.");
+                System.out.println("Invalid store settings. Nothing was saved; enter the settings again.");
             }
         }
         return false;
@@ -94,22 +93,6 @@ public class ConsoleUI {
         if (!view.live()) System.out.println("Live table feed unavailable.");
         else System.out.println("Available tables: " + view.availableCount());
         view.tables().forEach((number, status) -> System.out.println(number + " | " + status));
-    }
-
-    private static void publicMenu(StoreSetup setup) {
-        while (true) {
-            try {
-                switch (read("1 Menu | 2 Search | 3 Tables | 0 Exit > ")) {
-                    case "1" -> setup.menu("").forEach(System.out::println);
-                    case "2" -> setup.menu(read("Search: ")).forEach(System.out::println);
-                    case "3" -> tables();
-                    case "0" -> { return; }
-                    default -> System.out.println("Select a listed option.");
-                }
-            } catch (NoSuchElementException end) {
-                return;
-            }
-        }
     }
 
     public void run() {

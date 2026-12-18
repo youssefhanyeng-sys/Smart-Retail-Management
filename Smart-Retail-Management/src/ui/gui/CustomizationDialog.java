@@ -28,6 +28,10 @@ public final class CustomizationDialog extends JDialog {
     private final JLabel error = new JLabel(" ");
 
     CustomizationDialog(Component parent, Product product, AddLine addLine) {
+        this(parent, product, "EGP", addLine);
+    }
+
+    CustomizationDialog(Component parent, Product product, String currency, AddLine addLine) {
         super(SwingUtilities.getWindowAncestor(parent), product.getName(), ModalityType.APPLICATION_MODAL);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         JPanel fields = new JPanel(new GridLayout(0, 2, 12, 10));
@@ -35,7 +39,7 @@ public final class CustomizationDialog extends JDialog {
         List<DrinkVariant> variants = product instanceof MenuItem drink ? drink.getAvailableVariants() : List.of();
         if (product instanceof MenuItem drink) {
             for (DrinkVariant variant : variants)
-                sizes.addItem(variant.getSizeName() + " • " + POSScreen.money(variant.getPrice()) + " EGP");
+                sizes.addItem(variant.getSizeName() + " • " + POSScreen.money(variant.getPrice()) + " " + currency);
             fields.add(new JLabel("Size"));
             fields.add(sizes);
             for (var group : drink.getOptionGroups()) {

@@ -75,7 +75,8 @@ public class MainFrameTest {
                 check(find(frame, OrderManagementScreen.class).isEmpty(), "Orders registered on public window");
                 check(find(frame, CustomerScreen.class).isEmpty(), "Customers registered on public window");
                 check(find(frame, ReceiptScreen.class).isEmpty(), "Receipts registered on public window");
-                check(find(frame, KitchenScreen.class).isEmpty(), "Kitchen registered on public window");
+                // Staff screens exist on the store window but stay locked until someone signs in.
+                check(!visible("KITCHEN") && !visible("POS") && !visible("RETURNS"), "Staff screen open without sign-in");
                 frame.showScreen("does-not-exist");
                 check(visible("HOME"), "Unauthorized navigation");
                 click("Menu");
