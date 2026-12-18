@@ -12,6 +12,7 @@ import authentication_and_security.Permission;
 import business_errors.BusinessException;
 import kitchen.KitchenService.PreparationTicket;
 import order.OrderStatus;
+import store.BackOffice;
 import store.LiveStore;
 import store.StaffSession;
 import java.io.IOException;
@@ -139,7 +140,8 @@ public final class MainFrame extends JFrame {
         rail.setBackground(INK);
         rail.setBorder(new EmptyBorder(28, 18, 20, 18));
         rail.add(label("Smart Coffee", 21, ACCENT), BorderLayout.NORTH);
-        JPanel actions = new JPanel(new GridLayout(0, 1, 0, 9));
+        // GridBagLayout leaves no gap for links hidden from the signed-in role.
+        JPanel actions = new JPanel(new GridBagLayout());
         actions.setOpaque(false);
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
@@ -210,6 +212,21 @@ public final class MainFrame extends JFrame {
         register(actions, Screen.KITCHEN, "Kitchen", kitchen, kitchen::refresh);
         LiveRefundScreen refunds = new LiveRefundScreen(live, staff::get, controller);
         register(actions, Screen.RETURNS, "Refunds", refunds, refunds::refresh);
+
+        BackOffice office = live.backOffice();
+        registerManagement(actions, Screen.PRODUCTS, "Menu setup",
+                new ProductManagementScreen(office, staff::get, () -> settings.getCurrency()));
+        registerManagement(actions, Screen.INVENTORY, "Stock", new InventoryManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.EMPLOYEES, "Staff", new EmployeeManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.SETTINGS, "Shop details",
+                new SettingsScreen(office, staff::get, () -> settings));
+    }
+
+    private void registerManagement(JPanel actions, Screen screen, String title, BackOfficeScreen panel) {
+        register(actions, screen, title, panel, () -> {
+            panel.report(" ", false);
+            panel.refresh();
+        });
     }
 
     private void signOut() {
@@ -264,7 +281,13 @@ public final class MainFrame extends JFrame {
         cards.add(panel, screen.name());
         JButton link = button(title, () -> showScreen(screen.name()));
         links.put(screen, link);
-        actions.add(link);
+        GridBagConstraints slot = new GridBagConstraints();
+        slot.gridx = 0;
+        slot.gridy = GridBagConstraints.RELATIVE;
+        slot.weightx = 1;
+        slot.fill = GridBagConstraints.HORIZONTAL;
+        slot.insets = new Insets(0, 0, 8, 0);
+        actions.add(link, slot);
         controller.register(screen, () -> {
             cancelLoad();
             status.setText(" ");
@@ -417,7 +440,7 @@ public final class MainFrame extends JFrame {
         button.setBackground(PAPER);
         button.setForeground(INK);
         button.setFont(button.getFont().deriveFont(Font.BOLD, 14f));
-        button.setBorder(new EmptyBorder(11, 15, 11, 15));
+        button.setBorder(new EmptyBorder(9, 15, 9, 15));
         button.addActionListener(event -> action.run());
         return button;
     }
