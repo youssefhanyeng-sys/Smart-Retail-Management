@@ -63,6 +63,23 @@ public class OrderItem {
         refreshPriceSnapshot();
     }
 
+    // Copy constructor for defensive copying
+
+    OrderItem(OrderItem original) {
+
+        this.lineId = original.lineId;
+        this.product = original.product;
+        this.selectedVariant = original.selectedVariant;
+        this.quantity = original.quantity;
+
+        this.options = new ArrayList<>(original.options);
+
+        this.specialInstructions =
+                original.specialInstructions;
+
+        this.priceSnapshot = original.priceSnapshot;
+    }
+
     public void setQuantity(BigDecimal quantity) {
 
         if (!product.validateQuantity(quantity)) {
