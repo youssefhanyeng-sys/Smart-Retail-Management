@@ -1,7 +1,6 @@
 package ui.gui;
 
 import authentication_and_security.AuthenticationService;
-import authentication_and_security.Employee;
 import authentication_and_security.Password;
 import ui.gui.ScreenController.Screen;
 
@@ -10,9 +9,16 @@ import java.awt.*;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 
-/** Staff sign-in for a controller backed by the same authentication service. */
+/** Staff sign-in. The controller unlocks staff screens only after Swing accepts the result. */
 public final class LoginScreen extends JPanel {
-    private final AuthenticationService auth;
+    /** Checks credentials off the Swing thread. Throws for a failed sign-in. */
+    public interface Authenticator {
+        /** Returns the role, such as CASHIER. */
+        String login(String username, char[] password);
+        void logout();
+    }
+
+    private final Authenticator auth;
     private final ScreenController controller;
     private final JTextField usernameField = new JTextField(22);
     private final JPasswordField passwordField = new JPasswordField(22);
@@ -21,6 +27,15 @@ public final class LoginScreen extends JPanel {
     private boolean busy;
 
     public LoginScreen(AuthenticationService auth, ScreenController controller) {
+        this(new Authenticator() {
+            public String login(String username, char[] password) { return auth.login(username, password).getRole(); }
+            public void logout() { auth.logout(); }
+        }, controller, null);
+        Objects.requireNonNull(auth);
+    }
+
+    /** {@code extra} is shown under the form, for example a first-owner button. */
+    public LoginScreen(Authenticator auth, ScreenController controller, JComponent extra) {
         super(new GridBagLayout());
         this.auth = Objects.requireNonNull(auth);
         this.controller = Objects.requireNonNull(controller);
@@ -32,6 +47,8 @@ public final class LoginScreen extends JPanel {
         addField(form, "Password", passwordField);
         form.add(submit);
         form.add(message);
+        message.putClientProperty("html.disable", true);
+        if (extra != null) form.add(extra);
         add(form);
         submit.addActionListener(e -> submitLogin());
         usernameField.addActionListener(e -> passwordField.requestFocusInWindow());
@@ -58,8 +75,8 @@ public final class LoginScreen extends JPanel {
         long visit = controller.beginLogin();
         setBusy(true);
         message.setText("Signing in...");
-        new SwingWorker<Employee, Void>() {
-            protected Employee doInBackground() {
+        new SwingWorker<String, Void>() {
+            protected String doInBackground() {
                 try {
                     return auth.login(name, secret);
                 } finally {
@@ -74,16 +91,24 @@ public final class LoginScreen extends JPanel {
                     return;
                 }
                 try {
-                    Employee employee = get();
+                    String role = get();
                     clearFields();
-                    Screen landing = switch (employee.getRole()) {
+                    Screen landing = switch (role) {
                         case "OWNER" -> Screen.OWNER;
                         case "MANAGER" -> Screen.REPORTS;
                         case "CASHIER" -> Screen.POS;
                         case "BARISTA" -> Screen.KITCHEN;
                         default -> Screen.HOME;
                     };
-                    controller.navigateTo(controller.checkAccess(landing.name()) ? landing.name() : "home");
+                    // A window without the role's own screen opens the first one the role can use.
+                    Screen target = Screen.HOME;
+                    for (Screen option : new Screen[]{landing, Screen.POS, Screen.KITCHEN, Screen.RETURNS}) {
+                        if (controller.checkAccess(option.name())) {
+                            target = option;
+                            break;
+                        }
+                    }
+                    controller.navigateTo(target.name());
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     auth.logout();
