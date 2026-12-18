@@ -16,7 +16,7 @@ public class DiscountPolicyTest {
 
         // Create percentage discount policy
         DiscountPolicy percentage = new DiscountPolicy(
-                "DISC-001",
+                1,
                 "Student discount",
                 DiscountType.PERCENTAGE,
                 new BigDecimal("10"),
@@ -29,7 +29,7 @@ public class DiscountPolicyTest {
 
         // Create fixed discount policy
         DiscountPolicy fixed = new DiscountPolicy(
-                "DISC-002",
+                2,
                 "Special promotion",
                 DiscountType.FIXED_AMOUNT,
                 new BigDecimal("50"),
@@ -118,7 +118,7 @@ public class DiscountPolicyTest {
 
         // Create loyalty reward policy
         DiscountPolicy loyalty = new DiscountPolicy(
-                "DISC-003",
+                3,
                 "Loyalty reward",
                 DiscountType.LOYALTY_REWARD,
                 new BigDecimal("20"),
@@ -158,7 +158,7 @@ public class DiscountPolicyTest {
 
         try {
             new DiscountPolicy(
-                    "DISC-004",
+                    4,
                     "Invalid percentage",
                     DiscountType.PERCENTAGE,
                     new BigDecimal("120"),
@@ -181,7 +181,7 @@ public class DiscountPolicyTest {
 
         try {
             new DiscountPolicy(
-                    "DISC-005",
+                    5,
                     "Invalid dates",
                     DiscountType.FIXED_AMOUNT,
                     new BigDecimal("50"),

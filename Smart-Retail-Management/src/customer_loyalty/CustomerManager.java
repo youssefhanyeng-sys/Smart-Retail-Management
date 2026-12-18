@@ -123,4 +123,8 @@ public class CustomerManager {
         customer.updatePhone(validPhone);
         customer.updateEmail(validEmail);
     }
+
+    public synchronized List<Customer> listCustomers() {
+        return List.copyOf(customers.values());
+    }
 }

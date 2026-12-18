@@ -36,11 +36,11 @@ public class OrderItemTest {
         );
 
         OrderItem retail = new OrderItem(
-                "LINE-001", mug, bd("2"), null
+                1, mug, bd("2"), null
         );
 
         check(
-                retail.getLineId().equals("LINE-001")
+                retail.getLineId() == 1
                         && retail.getProduct() == mug
                         && retail.getSpecialInstructions().isEmpty(),
                 "Regular product information"
@@ -123,7 +123,7 @@ public class OrderItemTest {
         );
 
         OrderItem weighted = new OrderItem(
-                "LINE-002", beans, bd("0.250"), ""
+                2, beans, bd("0.250"), ""
         );
 
         check(
@@ -248,7 +248,7 @@ public class OrderItemTest {
         cappuccino.addOptionGroup(milkGroup);
 
         OrderItem drink = new OrderItem(
-                "LINE-003",
+                3,
                 cappuccino,
                 bd("2"),
                 "Serve hot"
@@ -455,14 +455,14 @@ public class OrderItemTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> new OrderItem(
-                        "", mug, bd("1"), ""),
+                        0, mug, bd("1"), ""),
                 "Reject invalid order line ID"
         );
 
         expectException(
                 IllegalArgumentException.class,
                 () -> new OrderItem(
-                        "LINE-004", null, bd("1"), ""),
+                        4, null, bd("1"), ""),
                 "Reject missing product"
         );
 
@@ -471,7 +471,7 @@ public class OrderItemTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> new OrderItem(
-                        "LINE-005", mug, bd("1"), ""),
+                        5, mug, bd("1"), ""),
                 "Reject inactive product"
         );
 

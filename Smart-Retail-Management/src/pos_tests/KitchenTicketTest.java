@@ -11,11 +11,11 @@ public class KitchenTicketTest {
     public static void main(String[] args) {
 
         KitchenTicket ticket = new KitchenTicket(
-                "TICKET-001",
-                "ORDER-ID-001",
-                "ORDER-001",
+                1,
+                1,
+                1,
                 "Mohamed",
-                "5",
+                5,
                 LocalDateTime.now()
         );
 
@@ -25,7 +25,7 @@ public class KitchenTicketTest {
 
         // Test 2
         check("Initial preparation information",
-                ticket.getAssignedBaristaId() == null
+                ticket.getAssignedBaristaId() == 0
                         && ticket.getStartedAt() == null
                         && ticket.getReadyAt() == null
                         && ticket.getPreparationMinutes() == 0);
@@ -60,20 +60,20 @@ public class KitchenTicketTest {
         exceptionCaught = false;
 
         try {
-            ticket.assignBarista("");
+            ticket.assignBarista(0);
         } catch (IllegalArgumentException e) {
             exceptionCaught = true;
         }
 
         check("Reject invalid barista ID",
                 exceptionCaught
-                        && ticket.getAssignedBaristaId() == null);
+                        && ticket.getAssignedBaristaId() == 0);
 
         // Test 6
-        ticket.assignBarista("EMP-003");
+        ticket.assignBarista(3);
 
         check("Assign barista",
-                ticket.getAssignedBaristaId().equals("EMP-003")
+                ticket.getAssignedBaristaId() == 3
                         && ticket.getStatus() == OrderStatus.PAID);
 
         // Test 7
@@ -102,14 +102,14 @@ public class KitchenTicketTest {
         exceptionCaught = false;
 
         try {
-            ticket.assignBarista("EMP-004");
+            ticket.assignBarista(4);
         } catch (IllegalStateException e) {
             exceptionCaught = true;
         }
 
         check("Reject reassignment during preparation",
                 exceptionCaught
-                        && ticket.getAssignedBaristaId().equals("EMP-003"));
+                        && ticket.getAssignedBaristaId() == 3);
 
         // Test 10
         exceptionCaught = false;

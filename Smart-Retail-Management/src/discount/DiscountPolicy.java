@@ -8,7 +8,7 @@ import java.time.LocalDate;
 
 public class DiscountPolicy {
 
-    private final String policyId;
+    private final int policyId;
     private final String name;
     private final DiscountType type;
     private final BigDecimal discountValue;
@@ -18,7 +18,7 @@ public class DiscountPolicy {
     private final boolean requiresApproval;
     private boolean active;
 
-    public DiscountPolicy(String policyId,
+    public DiscountPolicy(int policyId,
                           String name,
                           DiscountType type,
                           BigDecimal discountValue,
@@ -28,7 +28,7 @@ public class DiscountPolicy {
                           boolean requiresApproval,
                           boolean active) {
 
-        if (policyId == null || policyId.isBlank()) {
+        if (policyId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid policy ID");
         }
@@ -106,8 +106,7 @@ public class DiscountPolicy {
 
         boolean validCustomer =
                 hasValidCustomer &&
-                        order.getCustomerId() != null &&
-                        !order.getCustomerId().isBlank();
+                        order.getCustomerId() > 0;
 
         return isApplicableToSubtotal(
                 order.calculateSubtotal(),
@@ -200,7 +199,7 @@ public class DiscountPolicy {
         this.active = false;
     }
 
-    public String getPolicyId() {
+    public int getPolicyId() {
         return policyId;
     }
 

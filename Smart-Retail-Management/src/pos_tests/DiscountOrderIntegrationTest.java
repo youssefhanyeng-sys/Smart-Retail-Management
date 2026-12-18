@@ -21,10 +21,10 @@ public class DiscountOrderIntegrationTest {
 
         LocalDate today = LocalDate.of(2026, 12, 18);
 
-        Order order = createOrder("001");
+        Order order = createOrder(1);
 
         DiscountPolicy percentage = createPolicy(
-                "POL-001",
+                1,
                 DiscountType.PERCENTAGE,
                 "10",
                 "200",
@@ -32,7 +32,7 @@ public class DiscountOrderIntegrationTest {
         );
 
         DiscountPolicy fixed = createPolicy(
-                "POL-002",
+                2,
                 DiscountType.FIXED_AMOUNT,
                 "30",
                 "0",
@@ -40,7 +40,7 @@ public class DiscountOrderIntegrationTest {
         );
 
         DiscountPolicy excessive = createPolicy(
-                "POL-003",
+                3,
                 DiscountType.FIXED_AMOUNT,
                 "250",
                 "0",
@@ -75,14 +75,14 @@ public class DiscountOrderIntegrationTest {
                 "Cap discount at order subtotal"
         );
 
-        order.updateQuantity("LINE-001", bd("1"));
+        order.updateQuantity(1, bd("1"));
 
         check(
                 !percentage.isApplicable(order, today),
                 "Reject order below minimum subtotal"
         );
 
-        order.updateQuantity("LINE-001", bd("2"));
+        order.updateQuantity(1, bd("2"));
 
         // Validity dates
 
@@ -122,7 +122,7 @@ public class DiscountOrderIntegrationTest {
 
         check(
                 equal(order.calculateDiscount(), "0")
-                        && order.getDiscountApproverId() == null,
+                        && order.getDiscountApproverId() == 0,
                 "Policy calculation does not modify order"
         );
 
@@ -130,7 +130,7 @@ public class DiscountOrderIntegrationTest {
 
         order.recordValidatedDiscount(
                 percentage.getPolicyId(),
-                "EMP-MANAGER",
+                2,
                 discount,
                 0
         );
@@ -150,7 +150,7 @@ public class DiscountOrderIntegrationTest {
                 "Calculate from original subtotal"
         );
 
-        order.updateQuantity("LINE-001", bd("3"));
+        order.updateQuantity(1, bd("3"));
 
         check(
                 equal(order.calculateDiscount(), "0")
@@ -164,7 +164,7 @@ public class DiscountOrderIntegrationTest {
         // Loyalty eligibility
 
         DiscountPolicy loyalty = createPolicy(
-                "POL-004",
+                4,
                 DiscountType.LOYALTY_REWARD,
                 "50",
                 "0",
@@ -176,7 +176,7 @@ public class DiscountOrderIntegrationTest {
                 "Reject loyalty reward without customer ID"
         );
 
-        order.setCustomerId("CUS-001");
+        order.setCustomerId(1);
 
         check(
                 !loyalty.isApplicable(order, today)
@@ -234,7 +234,7 @@ public class DiscountOrderIntegrationTest {
                 "Reject applying promotion to paid order"
         );
 
-        Order cancelled = createOrder("002");
+        Order cancelled = createOrder(2);
 
         cancelled.cancel();
 
@@ -251,7 +251,7 @@ public class DiscountOrderIntegrationTest {
         );
     }
 
-    private static Order createOrder(String id) {
+    private static Order createOrder(int id) {
 
         UnitProduct product = new UnitProduct(
                 "PROD-001",
@@ -265,16 +265,16 @@ public class DiscountOrderIntegrationTest {
         );
 
         Order order = new Order(
-                "ORDER-" + id,
-                "ORD-" + id,
+                id,
+                id,
                 "Guest",
-                "EMP-001",
+                1,
                 OrderType.TAKEAWAY,
                 bd("14")
         );
 
         order.addItem(new OrderItem(
-                "LINE-001",
+                1,
                 product,
                 bd("2"),
                 ""
@@ -284,7 +284,7 @@ public class DiscountOrderIntegrationTest {
     }
 
     private static DiscountPolicy createPolicy(
-            String id,
+            int id,
             DiscountType type,
             String value,
             String minimum,
