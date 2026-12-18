@@ -22,7 +22,8 @@ public final class IdGenerator {
         KITCHEN_TICKET,
         SHIFT,
         LOYALTY_MOVEMENT,
-        AUDIT_LOG
+        AUDIT_LOG,
+        EXPENSE
     }
 
     private final EnumMap<Category, Integer> lastIssued =
