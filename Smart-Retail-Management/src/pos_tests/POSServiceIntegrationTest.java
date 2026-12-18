@@ -1,6 +1,9 @@
 package pos_tests;
 
+import authentication_and_security.Barista;
+import authentication_and_security.Cashier;
 import authentication_and_security.Employee;
+import authentication_and_security.Manager;
 import authentication_and_security.Permission;
 
 import discount.*;
@@ -37,11 +40,14 @@ public class POSServiceIntegrationTest {
 
     // ================= TEST EMPLOYEES =================
 
-    private static final Employee cashier = new Employee() {};
+    private static final Employee cashier = new Cashier("2", "cashier", "010", "cashier@example.test", "cashier",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
 
-    private static final Employee manager = new Employee() {};
+    private static final Employee manager = new Manager("1", "manager", "010", "manager@example.test", "manager",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
 
-    private static final Employee guest = new Employee() {};
+    private static final Employee guest = new Barista("5", "guest", "010", "guest@example.test", "guest",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
 
     // ================= TEST DATE =================
 

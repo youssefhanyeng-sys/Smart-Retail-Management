@@ -1,5 +1,7 @@
 package pos_tests;
 
+import authentication_and_security.Barista;
+import authentication_and_security.Cashier;
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
 import kitchen.KitchenService;
@@ -9,14 +11,19 @@ import product.*;
 import util.IdGenerator;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 public class KitchenServiceTest {
     private static int passed;
-    private static final Employee barista = new Employee() {};
-    private static final Employee other = new Employee() {};
-    private static final Employee cashier = new Employee() {};
-    private static final Employee guest = new Employee() {};
+    private static final Employee barista = new Barista("3", "barista", "010", "barista@example.test", "barista",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
+    private static final Employee other = new Barista("4", "other", "010", "other@example.test", "other",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
+    private static final Employee cashier = new Cashier("2", "cashier", "010", "cashier@example.test", "cashier",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
+    private static final Employee guest = new Barista("5", "guest", "010", "guest@example.test", "guest",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
     private static boolean active = true;
 
     private static int authorize(Employee actor, Permission permission) {

@@ -1,6 +1,9 @@
 package persistence;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import business_errors.BusinessException;
+import business_errors.BusinessException.BusinessCode;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.ArrayList;
@@ -130,7 +133,7 @@ public class AppState {
      * Creates an independent editable state. The caller must keep the source
      * stable during copying. Validation and version increments happen separately.
      */
-    public AppState createSnapshot() {
+    public synchronized AppState createSnapshot() {
         if (!employees.isEmpty()) {
             throw new UnsupportedOperationException("Employee snapshot support is pending");
         }
@@ -140,9 +143,12 @@ public class AppState {
         copy.receiptCounters.putAll(receiptCounters);
 
         if (coffeeShop != null) copy.coffeeShop = new CoffeeShop(coffeeShop);
-        // Shift and AuditLog currently have no fields.
-        for (Shift shift : shifts) copy.shifts.add(new Shift());
-        for (AuditLog log : auditLogs) copy.auditLogs.add(new AuditLog());
+        for (Shift shift : shifts) {
+            copy.shifts.add(shift.getShiftId() == null ? new Shift() : shift);
+        }
+        for (AuditLog log : auditLogs) {
+            copy.auditLogs.add(log.getLogId() == null ? new AuditLog() : log);
+        }
 
         SnapshotCatalog catalog = new SnapshotCatalog();
         Map<String, Product> copiedProducts = new HashMap<>();
@@ -195,19 +201,19 @@ public class AppState {
 
     // ==================== BUSINESS & EMPLOYEES ====================
 
-    public CoffeeShop getCoffeeShop() {
-        return coffeeShop;
+    public synchronized CoffeeShop getCoffeeShop() {
+        return coffeeShop == null ? null : coffeeShop.copy();
     }
 
-    public List<Employee> getEmployees() {
+    public synchronized List<Employee> getEmployees() {
         return List.copyOf(employees);
     }
 
-    public List<Shift> getShifts() {
+    public synchronized List<Shift> getShifts() {
         return List.copyOf(shifts);
     }
 
-    public List<AuditLog> getAuditLogs() {
+    public synchronized List<AuditLog> getAuditLogs() {
         return List.copyOf(auditLogs);
     }
 
@@ -306,25 +312,62 @@ public class AppState {
 
 // ==================== BUSINESS & EMPLOYEES ====================
 
-    public void setCoffeeShop(CoffeeShop coffeeShop) {
+    public synchronized void setCoffeeShop(CoffeeShop coffeeShop) {
 
         if (coffeeShop == null) {
             throw new IllegalArgumentException("Coffee shop cannot be null");
         }
 
-        this.coffeeShop = coffeeShop;
+        this.coffeeShop = coffeeShop.copy();
     }
 
-    public void addEmployee(Employee employee) {
-        addToList(employees, employee);
+    public synchronized void addEmployee(Employee employee) {
+        if (employee == null) {
+            throw new IllegalArgumentException("Employee is required");
+        }
+        for (Employee existing : employees) {
+            if (existing.getEmployeeId().equals(employee.getEmployeeId())
+                    || existing.getUsername().equals(employee.getUsername())) {
+                throw new BusinessException(BusinessCode.DUPLICATE_ACCOUNT);
+            }
+        }
+        reserveId(IdGenerator.Category.EMPLOYEE, employee.getEmployeeId());
+        employees.add(employee);
     }
 
-    public void addShift(Shift shift) {
-        addToList(shifts, shift);
+    public synchronized void addShift(Shift shift) {
+        if (shift == null) {
+            throw new IllegalArgumentException("Shift is required");
+        }
+        if (shift.getShiftId() != null) {
+            for (Shift existing : shifts) {
+                if (shift.getShiftId().equals(existing.getShiftId())) {
+                    throw new BusinessException(BusinessCode.INTEGRATION_FAILURE);
+                }
+                if (!existing.isClosed() && !shift.isClosed()
+                        && shift.getEmployeeId().equals(existing.getEmployeeId())) {
+                    throw new BusinessException(BusinessCode.SHIFT_OPEN);
+                }
+            }
+            reserveId(IdGenerator.Category.SHIFT, shift.getShiftId());
+        }
+        shifts.add(shift);
     }
 
-    public void addAuditLog(AuditLog auditLog) {
+    public synchronized void replaceShift(Shift previous, Shift replacement) {
+        shifts.set(shifts.indexOf(previous), replacement);
+    }
+
+    public synchronized void addAuditLog(AuditLog auditLog) {
         addToList(auditLogs, auditLog);
+        if (auditLog.getLogId() != null) {
+            reserveId(IdGenerator.Category.AUDIT_LOG, auditLog.getLogId());
+        }
+    }
+
+    public synchronized void log(Employee actor, AuditLog.Action action, String entityId) {
+        String id = Integer.toString(nextId(IdGenerator.Category.AUDIT_LOG));
+        addAuditLog(new AuditLog(id, actor.getEmployeeId(), action, entityId, LocalDateTime.now()));
     }
 
 
@@ -697,4 +740,3 @@ public class AppState {
         return true;
     }
 }
-

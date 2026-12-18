@@ -20,8 +20,20 @@ final class SnapshotWriter {
         counters(t, "id", state.getIdCounters());
         counters(t, "order", state.getOrderCounters());
         counters(t, "receipt", state.getReceiptCounters());
-        for (int i = 0, count = state.getShifts().size(); i < count; i++) t.add(SHIFTS, i);
-        for (int i = 0, count = state.getAuditLogs().size(); i < count; i++) t.add(AUDIT_LOGS, i);
+        int shiftPosition = 0;
+        for (var shift : state.getShifts()) {
+            if (shift.getShiftId() != null) {
+                throw new UnsupportedOperationException("Shift file storage is pending");
+            }
+            t.add(SHIFTS, shiftPosition++);
+        }
+        int auditPosition = 0;
+        for (var log : state.getAuditLogs()) {
+            if (log.getLogId() != null) {
+                throw new UnsupportedOperationException("Audit log file storage is pending");
+            }
+            t.add(AUDIT_LOGS, auditPosition++);
+        }
         for (var c : state.getCategories()) t.add(CATEGORIES, c.getCategoryId(), c.getName(), c.getDescription(), c.isActive());
         for (var recipe : state.getRecipes()) {
             t.add(RECIPES, recipe.getRecipeId(), recipe.getName());

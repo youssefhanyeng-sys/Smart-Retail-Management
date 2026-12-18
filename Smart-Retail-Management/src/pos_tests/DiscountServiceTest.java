@@ -1,6 +1,9 @@
 package pos_tests;
 
+import authentication_and_security.Barista;
+import authentication_and_security.Cashier;
 import authentication_and_security.Employee;
+import authentication_and_security.Manager;
 import authentication_and_security.Permission;
 import discount.*;
 import order.*;
@@ -14,9 +17,12 @@ import java.util.Map;
 public class DiscountServiceTest {
     private static int passed;
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 18);
-    private static final Employee cashier = new Employee() {};
-    private static final Employee manager = new Employee() {};
-    private static final Employee guest = new Employee() {};
+    private static final Employee cashier = new Cashier("2", "cashier", "010", "cashier@example.test", "cashier",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
+    private static final Employee manager = new Manager("1", "manager", "010", "manager@example.test", "manager",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
+    private static final Employee guest = new Barista("5", "guest", "010", "guest@example.test", "guest",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
 
     private static class TestRules implements DiscountService.Rules {
         final Map<Integer, DiscountPolicy> policies = new HashMap<>();

@@ -111,6 +111,14 @@ public class FileDataStore implements DataStore {
         business.setProperty("shopPresent", Boolean.toString(shop != null));
         business.setProperty("settingsPresent", Boolean.toString(rules != null));
         Path file = directory.resolve(BUSINESS);
+        if (shop != null && shop.getBusinessId() != null) {
+            business.setProperty("businessId", shop.getBusinessId());
+            business.setProperty("name", shop.getName());
+            business.setProperty("address", shop.getAddress());
+            business.setProperty("phone", shop.getPhone());
+            business.setProperty("email", shop.getEmail());
+            business.setProperty("logoPath", shop.getLogoPath());
+        }
         writeProperties(file, business);
         if (rules != null) settings.saveSettings(file, rules);
         manifest.setProperty("sha256." + BUSINESS, BackupManager.sha256(file));
@@ -168,7 +176,15 @@ public class FileDataStore implements DataStore {
             boolean settingsPresent = flag(business, "settingsPresent");
             if (settingsPresent && !shopPresent) throw new IOException("Settings without a shop");
             CoffeeShop shop = shopPresent ? new CoffeeShop() : null;
-            if (settingsPresent) shop.setSettings(settings.loadSettings(file));
+            if (business.containsKey("businessId")) {
+                if (!settingsPresent) throw new IOException("Shop details require settings");
+                shop = new CoffeeShop(business.getProperty("businessId"), business.getProperty("name"),
+                        business.getProperty("address"), business.getProperty("phone"),
+                        business.getProperty("email"), business.getProperty("logoPath"),
+                        settings.loadSettings(file));
+            } else if (settingsPresent) {
+                shop.setSettings(settings.loadSettings(file));
+            }
             SnapshotTables tables = SnapshotTables.read(directory, csv, manifest);
             AppState state = new SnapshotReader(tables).decode(version);
             if (shop != null) state.setCoffeeShop(shop);

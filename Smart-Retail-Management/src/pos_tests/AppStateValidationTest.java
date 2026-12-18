@@ -1,6 +1,7 @@
 package pos_tests;
 
 import authentication_and_security.Employee;
+import authentication_and_security.Manager;
 import inventory.InventoryManager;
 import util.IdGenerator;
 import java.time.Clock;
@@ -350,7 +351,8 @@ public class AppStateValidationTest {
         AppState state = new AppState();
         Order paid = addPaidOrder(state, 1, 0, false);
         state.addTransaction(sale(0));
-        Employee manager = new Employee() {};
+        Employee manager = new Manager("1", "manager", "010", "manager@example.test", "manager",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
         InventoryManager inventory = new InventoryManager(
                 Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC),
                 new IdGenerator(state.getIdCounters()), (actor, permission) -> actor == manager);

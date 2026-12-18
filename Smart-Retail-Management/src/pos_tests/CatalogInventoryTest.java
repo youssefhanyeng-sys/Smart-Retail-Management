@@ -1,6 +1,8 @@
 package pos_tests;
 
+import authentication_and_security.Barista;
 import authentication_and_security.Employee;
+import authentication_and_security.Manager;
 import inventory.*;
 import order.*;
 import product.*;
@@ -14,8 +16,10 @@ public class CatalogInventoryTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 18);
     private static final Clock CLOCK = Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
     // Test identities only. Production must resolve permissions from the current state.
-    private static final Employee manager = new Employee() {};
-    private static final Employee guest = new Employee() {};
+    private static final Employee manager = new Manager("1", "manager", "010", "manager@example.test", "manager",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
+    private static final Employee guest = new Barista("5", "guest", "010", "guest@example.test", "guest",
+            BigDecimal.ZERO, LocalDate.of(2026, 1, 1), "fixture-value".toCharArray());
     private static int passed;
 
     private static BigDecimal n(int value) {
