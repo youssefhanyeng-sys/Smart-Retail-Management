@@ -21,7 +21,8 @@ public final class IdGenerator {
         RECEIPT,
         KITCHEN_TICKET,
         SHIFT,
-        LOYALTY_MOVEMENT
+        LOYALTY_MOVEMENT,
+        AUDIT_LOG
     }
 
     private final EnumMap<Category, Integer> lastIssued =
@@ -54,6 +55,16 @@ public final class IdGenerator {
 
         lastIssued.put(category, nextId);
         return nextId;
+    }
+
+    public synchronized void reserveId(Category category, int id) {
+        Objects.requireNonNull(category, "ID category is required");
+        if (id <= 0) {
+            throw new IllegalArgumentException("Invalid ID");
+        }
+        if (id > lastIssued.getOrDefault(category, 0)) {
+            lastIssued.put(category, id);
+        }
     }
 
     public synchronized Map<Category, Integer> snapshot() {

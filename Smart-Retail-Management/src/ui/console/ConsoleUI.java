@@ -8,7 +8,6 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.UUID;
 import missing_values.InputValidator;
 import payment.CashPayment;
 import payment.PaymentResult;
@@ -17,9 +16,14 @@ import receipt.Receipt;
 import transaction.sale.Sale;
 import transaction.sale.SaleItem;
 import ui.gui.TableManagementScreen;
+import util.IdGenerator;
+import util.IdGenerator.Category;
 
 public class ConsoleUI {
     private static final BigDecimal COFFEE_PRICE = new BigDecimal("50.00");
+    private final IdGenerator ids = new IdGenerator();
+    private final int demoCashierId = ids.nextId(Category.EMPLOYEE);
+    private final int demoCoffeeId = ids.nextId(Category.PRODUCT);
     private final CustomerManager customers;
     private final LoyaltyService loyalty;
 
@@ -86,13 +90,13 @@ public class ConsoleUI {
             return;
         }
 
-        String orderId = UUID.randomUUID().toString();
+        int orderId = ids.nextId(Category.ORDER);
         LocalDateTime now = LocalDateTime.now();
-        SaleItem item = new SaleItem(UUID.randomUUID().toString(), "DEMO-COFFEE", "Coffee", "", "",
+        SaleItem item = new SaleItem(ids.nextId(Category.TRANSACTION_LINE), demoCoffeeId, "Coffee", "", "",
                 BigDecimal.valueOf(quantity), COFFEE_PRICE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-        Sale sale = new Sale(UUID.randomUUID().toString(), "demo-cashier", now, "", orderId,
-                customer.getCustomerId(), null, List.of(item), payment);
-        Receipt receipt = new Receipt(UUID.randomUUID().toString(), sale, orderId, customer.getFullName(),
+        Sale sale = new Sale(ids.nextId(Category.TRANSACTION), demoCashierId, now, orderId,
+                customer.getCustomerId(), 0, List.of(item), payment);
+        Receipt receipt = new Receipt(ids.nextId(Category.RECEIPT), sale, orderId, customer.getFullName(),
                 "Demo cashier", "Smart Coffee", null, "EGP", now);
         
         System.out.println(receipt.formatReceipt());

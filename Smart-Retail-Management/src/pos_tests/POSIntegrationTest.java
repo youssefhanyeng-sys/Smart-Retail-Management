@@ -204,8 +204,8 @@ public class POSIntegrationTest {
                 order.getItems().get(0);
 
         SaleItem saleItem = new SaleItem(
-                "SALE-LINE-001",
-                confirmedItem.getProduct().getProductId(),
+                1,
+                1,
                 confirmedItem.getProduct().getName(),
                 confirmedItem.getSelectedVariant()
                         .getSizeName(),
@@ -220,13 +220,12 @@ public class POSIntegrationTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> new Sale(
-                        "SALE-FAILED",
-                        "EMP-001",
+                        4,
+                        1,
                         LocalDateTime.now(),
-                        "",
-                        order.getOrderId(),
-                        order.getCustomerId(),
-                        "SHIFT-001",
+                        1,
+                        1,
+                        1,
                         List.of(saleItem),
                         failedPayment
                 ),
@@ -250,13 +249,12 @@ public class POSIntegrationTest {
         // ============== 5. CREATE SALE ==============
 
         Sale sale = new Sale(
-                "SALE-001",
-                "EMP-001",
+                1,
+                1,
                 LocalDateTime.now(),
-                "",
-                order.getOrderId(),
-                order.getCustomerId(),
-                "SHIFT-001",
+                1,
+                1,
+                1,
                 List.of(saleItem),
                 payment
         );
@@ -287,9 +285,9 @@ public class POSIntegrationTest {
         // ============== 6. CREATE RECEIPT ==============
 
         Receipt receipt = new Receipt(
-                "REC-001",
+                1,
                 sale,
-                order.getOrderNumber(),
+                1,
                 order.getPickupName(),
                 "Ahmed",
                 "Smart Coffee",
@@ -303,7 +301,7 @@ public class POSIntegrationTest {
 
         check(
                 equal(receipt.getTotal(), "200")
-                        && receipt.getSaleId().equals("SALE-001"),
+                        && receipt.getSaleId() == sale.getTransactionId(),
                 "Receipt matches original sale"
         );
 
@@ -405,22 +403,20 @@ public class POSIntegrationTest {
         );
 
         Return firstReturn = new Return(
-                "RETURN-001",
-                "EMP-001",
+                2,
+                1,
                 LocalDateTime.now(),
-                "",
                 sale.getTransactionId(),
-                "EMP-MANAGER",
+                2,
                 "Customer requested refund",
-                "SHIFT-001",
+                1,
                 List.of(firstReturnItem),
                 firstRefund
         );
 
         check(
                 equal(firstReturn.getTotal(), "100")
-                        && firstReturn.getOriginalSaleId()
-                        .equals(sale.getTransactionId()),
+                        && firstReturn.getOriginalSaleId() == sale.getTransactionId(),
                 "Record first return transaction"
         );
 
@@ -448,14 +444,13 @@ public class POSIntegrationTest {
                 );
 
         Return secondReturn = new Return(
-                "RETURN-002",
-                "EMP-001",
+                3,
+                1,
                 LocalDateTime.now(),
-                "",
                 sale.getTransactionId(),
-                "EMP-MANAGER",
+                2,
                 "Customer requested second refund",
-                "SHIFT-001",
+                1,
                 List.of(secondReturnItem),
                 secondRefund
         );

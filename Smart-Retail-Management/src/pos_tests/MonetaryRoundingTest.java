@@ -20,8 +20,8 @@ public class MonetaryRoundingTest {
     public static void main(String[] args) {
 
         SaleItem firstItem = new SaleItem(
-                "LINE-001",
-                "PRODUCT-001",
+                1,
+                1,
                 "Coffee Beans",
                 "",
                 "",
@@ -33,8 +33,8 @@ public class MonetaryRoundingTest {
         );
 
         SaleItem secondItem = new SaleItem(
-                "LINE-002",
-                "PRODUCT-001",
+                2,
+                1,
                 "Coffee Beans",
                 "",
                 "",
@@ -54,13 +54,12 @@ public class MonetaryRoundingTest {
         );
 
         Sale sale = new Sale(
-                "SALE-001",
-                "EMP-001",
+                1,
+                1,
                 LocalDateTime.now(),
-                "",
-                "ORDER-001",
-                null,
-                "SHIFT-001",
+                1,
+                0,
+                1,
                 List.of(firstItem, secondItem),
                 payment
         );
