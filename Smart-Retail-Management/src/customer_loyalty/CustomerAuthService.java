@@ -1,5 +1,8 @@
 package customer_loyalty;
 
+import authentication_and_security.Password;
+import authentication_and_security.RecoveryCode;
+
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Locale;
@@ -14,6 +17,7 @@ public final class CustomerAuthService {
     private final CustomerManager customers;
     private final SmsVerification smsVerification;
 
+    private final Map<Integer, String> recoveryVerifiers = new HashMap<>();
     private final Map<Integer, CustomerAccount> accounts = new HashMap<>();
     private final Map<String, PendingSignup> pendingSignups = new HashMap<>();
 
@@ -128,6 +132,38 @@ public final class CustomerAuthService {
         }
 
         throw new IllegalArgumentException("Invalid email or password.");
+    }
+
+    public synchronized String issueRecoveryCode(String email, char[] currentPassword) {
+        try {
+            Customer customer = login(email, currentPassword);
+            String code = RecoveryCode.generate();
+            recoveryVerifiers.put(customer.getCustomerId(), RecoveryCode.verifier(code));
+            return code;
+        } finally {
+            Password.clear(currentPassword);
+        }
+    }
+
+    public synchronized void resetPassword(String email, String code, char[] replacement) {
+        try {
+            if (replacement == null || replacement.length < 15 || replacement.length > 128) {
+                throw new IllegalArgumentException("Use a password of 15 to 128 characters.");
+            }
+            String cleanEmail = normalizeEmail(email);
+            for (Customer customer : customers.listCustomers()) {
+                int id = customer.getCustomerId();
+                if (customer.getActive() && cleanEmail.equalsIgnoreCase(customer.getEmail())
+                        && RecoveryCode.matches(recoveryVerifiers.get(id), code)) {
+                    accounts.put(id, new CustomerAccount(id, replacement));
+                    recoveryVerifiers.remove(id);
+                    return;
+                }
+            }
+            throw new IllegalArgumentException("Unable to reset password. Check your recovery code.");
+        } finally {
+            Password.clear(replacement);
+        }
     }
 
     private Customer findMatchingProfile(String email, String phone) {

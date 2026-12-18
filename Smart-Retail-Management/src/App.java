@@ -1,3 +1,4 @@
+import authentication_and_security.StaffPasswordRecovery;
 import customer_loyalty.CustomerManager;
 import customer_loyalty.LoyaltyService;
 import persistence.FileDataStore;
@@ -6,6 +7,7 @@ import ui.StoreSetup;
 import ui.console.ConsoleUI;
 import ui.console.DemoShop;
 import ui.gui.MainFrame;
+import ui.gui.StaffRecoveryDialog;
 import util.IdGenerator;
 
 import javax.swing.SwingUtilities;
@@ -25,15 +27,23 @@ public class App {
                 return;
             }
             String mode = args.length == 0 ? "--console" : args[0];
-            if ((!mode.equals("--console") && !mode.equals("--gui"))
+            if ((!mode.equals("--console") && !mode.equals("--gui") && !mode.equals("--staff-recovery"))
                     || (args.length > 1 && (args.length != 3 || !args[1].equals("--data-dir")
                     || args[2].isBlank()))) {
-                throw new IllegalArgumentException("Usage: App [--console | --gui] [--data-dir PATH] or App [--gui] --demo");
+                throw new IllegalArgumentException("Usage: App [--console | --gui | --staff-recovery] [--data-dir PATH] or App [--gui] --demo");
             }
             if (mode.equals("--gui") && GraphicsEnvironment.isHeadless()) {
                 throw new IllegalArgumentException("No display available. Use --console.");
             }
             Path directory = args.length == 3 ? Path.of(args[2]) : Path.of("data");
+            if (mode.equals("--staff-recovery")) {
+                if (GraphicsEnvironment.isHeadless()) {
+                    throw new IllegalArgumentException("Staff recovery needs a graphical display.");
+                }
+                StateCoordinator state = new StateCoordinator(new FileDataStore(directory));
+                SwingUtilities.invokeLater(() -> StaffRecoveryDialog.show(new StaffPasswordRecovery(state)));
+                return;
+            }
             loadApplication(directory, mode.equals("--gui"));
         } catch (IOException | UncheckedIOException failure) {
             System.err.println("Storage error: " + failure.getMessage());

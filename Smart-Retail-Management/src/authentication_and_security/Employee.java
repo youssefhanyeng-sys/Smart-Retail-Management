@@ -75,6 +75,14 @@ public abstract class Employee {
         }
     }
 
+    String issueRecoveryCode() {
+        return password.issueRecoveryCode();
+    }
+
+    boolean resetWithRecoveryCode(String code, char[] replacement) {
+        return password.resetWithRecoveryCode(code, replacement);
+    }
+
     void changePassword(char[] replacement) {
         password.changePassword(replacement);
     }

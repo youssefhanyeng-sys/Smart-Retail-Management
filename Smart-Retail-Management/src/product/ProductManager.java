@@ -3,6 +3,9 @@ package product;
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
 
+import inventory.MeasurementUnit;
+import util.IdGenerator;
+
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.BiPredicate;
@@ -21,6 +24,49 @@ public final class ProductManager {
         if (actor == null || !allowed.test(actor, permission)) {
             throw new SecurityException("Missing permission: " + permission);
         }
+    }
+
+    public Category createCategory(Employee actor, IdGenerator ids, String name, String description) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        Category category = new Category(Integer.toString(ids.nextId(IdGenerator.Category.PRODUCT_CATEGORY)),
+                name, description);
+        addCategory(actor, category);
+        return category;
+    }
+
+    public UnitProduct createUnitProduct(
+            Employee actor, IdGenerator ids, String sku, String name, String description,
+            String categoryId, BigDecimal basePrice, String imagePath, String stockId) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        UnitProduct product = new UnitProduct(Integer.toString(ids.nextId(IdGenerator.Category.PRODUCT)),
+                sku, name, description, categoryId, basePrice, imagePath, stockId);
+        addProduct(actor, product);
+        return product;
+    }
+
+    public WeightedProduct createWeightedProduct(
+            Employee actor, IdGenerator ids, String sku, String name, String description,
+            String categoryId, BigDecimal basePrice, String imagePath, String stockId,
+            MeasurementUnit sellingUnit) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        WeightedProduct product = new WeightedProduct(Integer.toString(ids.nextId(IdGenerator.Category.PRODUCT)),
+                sku, name, description, categoryId, basePrice, imagePath, stockId, sellingUnit);
+        addProduct(actor, product);
+        return product;
+    }
+
+    public MenuItem createMenuItem(
+            Employee actor, IdGenerator ids, String sku, String name, String description,
+            String categoryId, BigDecimal basePrice, String imagePath, int preparationMinutes,
+            List<DrinkVariant> variants, List<OptionGroup> optionGroups) {
+        require(actor, Permission.MANAGE_PRODUCTS);
+        require(actor, Permission.MANAGE_RECIPES);
+        MenuItem product = new MenuItem(Integer.toString(ids.nextId(IdGenerator.Category.PRODUCT)),
+                sku, name, description, categoryId, basePrice, imagePath, preparationMinutes);
+        variants.forEach(product::addVariant);
+        optionGroups.forEach(product::addOptionGroup);
+        addProduct(actor, product);
+        return product;
     }
 
     public void addCategory(Employee actor, Category category) {
