@@ -7,13 +7,13 @@ import java.time.Duration;
 
 public class KitchenTicket {
 
-    private final String ticketId;
-    private final String orderId;
-    private final String orderNumber;
+    private final int ticketId;
+    private final int orderId;
+    private final int orderNumber;
     private final String pickupName;
-    private final String tableNumber;
+    private final int tableNumber; // 0 means takeaway / no table
 
-    private String assignedBaristaId;
+    private int assignedBaristaId;
 
     private final LocalDateTime queuedAt;
     private LocalDateTime startedAt;
@@ -21,24 +21,24 @@ public class KitchenTicket {
 
     private OrderStatus status;
 
-    public KitchenTicket(String ticketId,
-                         String orderId,
-                         String orderNumber,
+    public KitchenTicket(int ticketId,
+                         int orderId,
+                         int orderNumber,
                          String pickupName,
-                         String tableNumber,
+                         int tableNumber,
                          LocalDateTime queuedAt) {
 
-        if (ticketId == null || ticketId.isBlank()) {
+        if (ticketId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid ticket ID");
         }
 
-        if (orderId == null || orderId.isBlank()) {
+        if (orderId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid order ID");
         }
 
-        if (orderNumber == null || orderNumber.isBlank()) {
+        if (orderNumber <= 0) {
             throw new IllegalArgumentException(
                     "Invalid order number");
         }
@@ -46,6 +46,10 @@ public class KitchenTicket {
         if (pickupName == null || pickupName.isBlank()) {
             throw new IllegalArgumentException(
                     "Invalid pickup name");
+        }
+
+        if (tableNumber < 0) {
+            throw new IllegalArgumentException("Invalid table number");
         }
 
         if (queuedAt == null) {
@@ -60,16 +64,16 @@ public class KitchenTicket {
         this.tableNumber = tableNumber;
         this.queuedAt = queuedAt;
 
-        this.assignedBaristaId = null;
+        this.assignedBaristaId = 0;
         this.startedAt = null;
         this.readyAt = null;
 
         this.status = OrderStatus.PAID;
     }
 
-    public void assignBarista(String employeeId) {
+    public void assignBarista(int employeeId) {
 
-        if (employeeId == null || employeeId.isBlank()) {
+        if (employeeId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid barista ID");
         }
@@ -89,7 +93,7 @@ public class KitchenTicket {
                     "Ticket must be paid before preparation");
         }
 
-        if (assignedBaristaId == null) {
+        if (assignedBaristaId == 0) {
             throw new IllegalStateException(
                     "Assign a barista first");
         }
@@ -152,15 +156,15 @@ public class KitchenTicket {
                         .toMinutes());
     }
 
-    public String getTicketId() {
+    public int getTicketId() {
         return ticketId;
     }
 
-    public String getOrderId() {
+    public int getOrderId() {
         return orderId;
     }
 
-    public String getOrderNumber() {
+    public int getOrderNumber() {
         return orderNumber;
     }
 
@@ -168,11 +172,11 @@ public class KitchenTicket {
         return pickupName;
     }
 
-    public String getTableNumber() {
+    public int getTableNumber() {
         return tableNumber;
     }
 
-    public String getAssignedBaristaId() {
+    public int getAssignedBaristaId() {
         return assignedBaristaId;
     }
 

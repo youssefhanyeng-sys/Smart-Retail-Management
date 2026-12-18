@@ -10,15 +10,15 @@ import java.util.List;
 
 public class Order {
 
-    private final String orderId;
-    private final String orderNumber;
+    private final int orderId;
+    private final int orderNumber;
 
     private String pickupName;
-    private String customerId;
+    private int customerId; // 0 means guest / no registered customer
 
-    private final String cashierId;
+    private final int cashierId;
 
-    private String tableSessionId;
+    private int tableSessionId; // 0 means no table session
 
     private final OrderType type;
 
@@ -37,26 +37,26 @@ public class Order {
     private final BigDecimal taxRatePercent;
 
     private String customerNotes;
-    private String discountPolicyId;
-    private String discountApproverId;
+    private int discountPolicyId;
+    private int discountApproverId;
 
     private BigDecimal approvedDiscount;
 
     private int redeemedPoints;
 
-    public Order(String orderId,
-                 String orderNumber,
+    public Order(int orderId,
+                 int orderNumber,
                  String pickupName,
-                 String cashierId,
+                 int cashierId,
                  OrderType type,
                  BigDecimal taxRatePercent) {
 
-        if (orderId == null || orderId.isBlank()) {
+        if (orderId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid order ID");
         }
 
-        if (orderNumber == null || orderNumber.isBlank()) {
+        if (orderNumber <= 0) {
             throw new IllegalArgumentException(
                     "Invalid order number");
         }
@@ -66,7 +66,7 @@ public class Order {
                     "Pickup name is required");
         }
 
-        if (cashierId == null || cashierId.isBlank()) {
+        if (cashierId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid cashier ID");
         }
@@ -123,8 +123,7 @@ public class Order {
 
         for (OrderItem existing : items) {
 
-            if (existing.getLineId().equals(
-                    item.getLineId())) {
+            if (existing.getLineId() == item.getLineId()) {
 
                 throw new IllegalArgumentException(
                         "Duplicate order line ID");
@@ -136,7 +135,7 @@ public class Order {
         invalidateDiscount();
     }
 
-    public void removeItem(String lineId) {
+    public void removeItem(int lineId) {
 
         requireDraft();
 
@@ -148,7 +147,7 @@ public class Order {
     }
 
     public void updateQuantity(
-            String lineId,
+            int lineId,
             BigDecimal quantity) {
 
         requireDraft();
@@ -181,16 +180,16 @@ public class Order {
         invalidateDiscount();
     }
 
-    private OrderItem findItem(String lineId) {
+    private OrderItem findItem(int lineId) {
 
-        if (lineId == null || lineId.isBlank()) {
+        if (lineId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid line ID");
         }
 
         for (OrderItem item : items) {
 
-            if (item.getLineId().equals(lineId)) {
+            if (item.getLineId() == lineId) {
 
                 return item;
             }
@@ -214,33 +213,35 @@ public class Order {
         invalidateDiscount();
     }
 
-    public void setCustomerId(String customerId) {
+    public void setCustomerId(int customerId) {
 
         requireDraft();
 
-        this.customerId =
-                customerId == null || customerId.isBlank()
-                        ? null : customerId;
+        if (customerId < 0) {
+            throw new IllegalArgumentException("Invalid customer ID");
+        }
+
+        this.customerId = customerId;
 
         invalidateDiscount();
     }
 
-    public void setTableSessionId(String tableSessionId) {
+    public void setTableSessionId(int tableSessionId) {
 
         requireDraft();
 
-        if (tableSessionId != null &&
-                !tableSessionId.isBlank() &&
+        if (tableSessionId < 0) {
+            throw new IllegalArgumentException("Invalid table session ID");
+        }
+
+        if (tableSessionId > 0 &&
                 type != OrderType.DINE_IN) {
 
             throw new IllegalArgumentException(
                     "Only dine-in orders use table sessions");
         }
 
-        this.tableSessionId =
-                tableSessionId == null ||
-                        tableSessionId.isBlank()
-                        ? null : tableSessionId;
+        this.tableSessionId = tableSessionId;
     }
 
     public void setCustomerNotes(String notes) {
@@ -265,14 +266,14 @@ public class Order {
     }
 
     public void recordValidatedDiscount(
-            String policyId,
-            String approverId,
+            int policyId,
+            int approverId,
             BigDecimal amount,
             int redeemedPoints) {
 
         requireDraft();
 
-        if (policyId == null || policyId.isBlank()) {
+        if (policyId <= 0) {
 
             throw new IllegalArgumentException(
                     "Discount policy ID is required");
@@ -292,16 +293,17 @@ public class Order {
                     "Invalid redeemed points");
         }
 
-        this.discountPolicyId = policyId;
+        if (approverId < 0) {
+            throw new IllegalArgumentException("Invalid discount approver ID");
+        }
 
-        this.discountApproverId =
-                approverId == null || approverId.isBlank()
-                        ? null : approverId;
+        this.discountPolicyId = policyId;
+        this.discountApproverId = approverId;
 
         this.discountAmount = amount;
 
         this.approvedDiscount =
-                this.discountApproverId == null
+                this.discountApproverId == 0
                         ? BigDecimal.ZERO : amount;
 
         this.redeemedPoints = redeemedPoints;
@@ -319,8 +321,8 @@ public class Order {
         this.discountAmount = BigDecimal.ZERO;
         this.approvedDiscount = BigDecimal.ZERO;
 
-        this.discountPolicyId = null;
-        this.discountApproverId = null;
+        this.discountPolicyId = 0;
+        this.discountApproverId = 0;
 
         this.redeemedPoints = 0;
     }
@@ -456,7 +458,7 @@ public class Order {
         }
 
         if (type == OrderType.DINE_IN &&
-                tableSessionId == null) {
+                tableSessionId == 0) {
 
             throw new IllegalStateException(
                     "Dine-in order requires a table session");
@@ -500,11 +502,11 @@ public class Order {
         return List.copyOf(copies);
     }
 
-    public String getOrderId() {
+    public int getOrderId() {
         return orderId;
     }
 
-    public String getOrderNumber() {
+    public int getOrderNumber() {
         return orderNumber;
     }
 
@@ -512,15 +514,15 @@ public class Order {
         return pickupName;
     }
 
-    public String getCustomerId() {
+    public int getCustomerId() {
         return customerId;
     }
 
-    public String getCashierId() {
+    public int getCashierId() {
         return cashierId;
     }
 
-    public String getTableSessionId() {
+    public int getTableSessionId() {
         return tableSessionId;
     }
 
@@ -560,11 +562,11 @@ public class Order {
         return customerNotes;
     }
 
-    public String getDiscountPolicyId() {
+    public int getDiscountPolicyId() {
         return discountPolicyId;
     }
 
-    public String getDiscountApproverId() {
+    public int getDiscountApproverId() {
         return discountApproverId;
     }
 

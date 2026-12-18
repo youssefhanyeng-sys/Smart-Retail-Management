@@ -61,8 +61,12 @@ public class POSIntegrationTest {
                 recipe
         );
 
+        // Catalog IDs are still String in Moaaz's API. Use a known
+        // integer fixture ID for both views until the catalog migrates.
+        int latteProductId = 1;
+
         MenuItem latte = new MenuItem(
-                "PROD-001",
+                Integer.toString(latteProductId),
                 "LATTE-001",
                 "Latte",
                 "",
@@ -99,16 +103,16 @@ public class POSIntegrationTest {
         // ============== 2. CREATE ORDER ==============
 
         Order order = new Order(
-                "ORDER-001",
-                "ORD-001",
+                1,
+                1,
                 "Mohamed",
-                "EMP-001",
+                1,
                 OrderType.TAKEAWAY,
                 BigDecimal.ZERO
         );
 
         OrderItem item = new OrderItem(
-                "LINE-001",
+                1,
                 latte,
                 bd("2"),
                 "Serve hot"
@@ -145,7 +149,7 @@ public class POSIntegrationTest {
         LocalDate today = LocalDate.now();
 
         DiscountPolicy policy = new DiscountPolicy(
-                "POL-001",
+                1,
                 "Ten EGP Discount",
                 DiscountType.FIXED_AMOUNT,
                 bd("10"),
@@ -166,7 +170,7 @@ public class POSIntegrationTest {
 
         order.recordValidatedDiscount(
                 policy.getPolicyId(),
-                null,
+                0,
                 discount,
                 0
         );
@@ -204,8 +208,8 @@ public class POSIntegrationTest {
                 order.getItems().get(0);
 
         SaleItem saleItem = new SaleItem(
-                "SALE-LINE-001",
-                confirmedItem.getProduct().getProductId(),
+                1,
+                latteProductId,
                 confirmedItem.getProduct().getName(),
                 confirmedItem.getSelectedVariant()
                         .getSizeName(),
@@ -220,13 +224,12 @@ public class POSIntegrationTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> new Sale(
-                        "SALE-FAILED",
-                        "EMP-001",
+                        99,
+                        1,
                         LocalDateTime.now(),
-                        "",
                         order.getOrderId(),
                         order.getCustomerId(),
-                        "SHIFT-001",
+                        1,
                         List.of(saleItem),
                         failedPayment
                 ),
@@ -250,13 +253,12 @@ public class POSIntegrationTest {
         // ============== 5. CREATE SALE ==============
 
         Sale sale = new Sale(
-                "SALE-001",
-                "EMP-001",
+                1,
+                1,
                 LocalDateTime.now(),
-                "",
                 order.getOrderId(),
                 order.getCustomerId(),
-                "SHIFT-001",
+                1,
                 List.of(saleItem),
                 payment
         );
@@ -273,6 +275,8 @@ public class POSIntegrationTest {
                 "Preserve recorded cost of goods sold"
         );
 
+        SaleItem postedSaleItem = sale.getItems().get(0);
+
         // Simulate successful checkout confirmation
 
         order.changeStatus(OrderStatus.PAID);
@@ -287,7 +291,7 @@ public class POSIntegrationTest {
         // ============== 6. CREATE RECEIPT ==============
 
         Receipt receipt = new Receipt(
-                "REC-001",
+                1,
                 sale,
                 order.getOrderNumber(),
                 order.getPickupName(),
@@ -303,7 +307,7 @@ public class POSIntegrationTest {
 
         check(
                 equal(receipt.getTotal(), "200")
-                        && receipt.getSaleId().equals("SALE-001"),
+                        && receipt.getSaleId() == 1,
                 "Receipt matches original sale"
         );
 
@@ -319,11 +323,11 @@ public class POSIntegrationTest {
         // ============== 7. KITCHEN WORKFLOW ==============
 
         KitchenTicket ticket = new KitchenTicket(
-                "TICKET-001",
+                1,
                 order.getOrderId(),
                 order.getOrderNumber(),
                 order.getPickupName(),
-                null,
+                0,
                 LocalDateTime.now()
         );
 
@@ -332,7 +336,7 @@ public class POSIntegrationTest {
                 "Initial kitchen ticket matches paid order"
         );
 
-        ticket.assignBarista("EMP-003");
+        ticket.assignBarista(3);
 
         ticket.startPreparation();
 
@@ -374,7 +378,7 @@ public class POSIntegrationTest {
 
         ReturnItem firstReturnItem =
                 returnService.calculateReturnItem(
-                        saleItem,
+                        postedSaleItem,
                         List.of(),
                         bd("1"),
                         false
@@ -405,22 +409,20 @@ public class POSIntegrationTest {
         );
 
         Return firstReturn = new Return(
-                "RETURN-001",
-                "EMP-001",
+                2,
+                1,
                 LocalDateTime.now(),
-                "",
                 sale.getTransactionId(),
-                "EMP-MANAGER",
+                2,
                 "Customer requested refund",
-                "SHIFT-001",
+                1,
                 List.of(firstReturnItem),
                 firstRefund
         );
 
         check(
                 equal(firstReturn.getTotal(), "100")
-                        && firstReturn.getOriginalSaleId()
-                        .equals(sale.getTransactionId()),
+                        && firstReturn.getOriginalSaleId() == sale.getTransactionId(),
                 "Record first return transaction"
         );
 
@@ -428,7 +430,7 @@ public class POSIntegrationTest {
 
         ReturnItem secondReturnItem =
                 returnService.calculateReturnItem(
-                        saleItem,
+                        postedSaleItem,
                         List.of(firstReturnItem),
                         bd("1"),
                         false
@@ -448,14 +450,13 @@ public class POSIntegrationTest {
                 );
 
         Return secondReturn = new Return(
-                "RETURN-002",
-                "EMP-001",
+                3,
+                1,
                 LocalDateTime.now(),
-                "",
                 sale.getTransactionId(),
-                "EMP-MANAGER",
+                2,
                 "Customer requested second refund",
-                "SHIFT-001",
+                1,
                 List.of(secondReturnItem),
                 secondRefund
         );
@@ -480,7 +481,7 @@ public class POSIntegrationTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> returnService.calculateReturnItem(
-                        saleItem,
+                        postedSaleItem,
                         List.of(
                                 firstReturnItem,
                                 secondReturnItem

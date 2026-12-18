@@ -40,7 +40,7 @@ public class OrderTest {
         UnitProduct mug = createMug();
 
         Order order = createOrder(
-                "001", OrderType.TAKEAWAY, "14");
+                1, OrderType.TAKEAWAY, "14");
 
         // Initial order
 
@@ -59,7 +59,7 @@ public class OrderTest {
         );
 
         OrderItem item = new OrderItem(
-                "LINE-001", mug, bd("2"), ""
+                1, mug, bd("2"), ""
         );
 
         order.addItem(item);
@@ -108,8 +108,8 @@ public class OrderTest {
         // Discount and tax
 
         order.recordValidatedDiscount(
-                "POL-001",
-                "EMP-MANAGER",
+                1,
+                2,
                 bd("20"),
                 0
         );
@@ -118,10 +118,8 @@ public class OrderTest {
                 equal(order.calculateDiscount(), "20")
                         && equal(
                         order.getApprovedDiscount(), "20")
-                        && order.getDiscountPolicyId()
-                        .equals("POL-001")
-                        && order.getDiscountApproverId()
-                        .equals("EMP-MANAGER"),
+                        && order.getDiscountPolicyId() == 1
+                        && order.getDiscountApproverId() == 2,
                 "Record discount and approval information"
         );
 
@@ -138,8 +136,8 @@ public class OrderTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> order.recordValidatedDiscount(
-                        "POL-002",
-                        "EMP-MANAGER",
+                        2,
+                        2,
                         bd("300"),
                         0
                 ),
@@ -149,7 +147,7 @@ public class OrderTest {
         expectException(
                 IllegalArgumentException.class,
                 () -> order.updateQuantity(
-                        "LINE-001", bd("1.5")),
+                        1, bd("1.5")),
                 "Reject invalid quantity update"
         );
 
@@ -160,13 +158,13 @@ public class OrderTest {
                 "Preserve order after rejected update"
         );
 
-        order.updateQuantity("LINE-001", bd("3"));
+        order.updateQuantity(1, bd("3"));
 
         check(
                 equal(order.calculateSubtotal(), "300")
                         && equal(
                         order.calculateDiscount(), "0")
-                        && order.getDiscountApproverId() == null,
+                        && order.getDiscountApproverId() == 0,
                 "Quantity update invalidates discount"
         );
 
@@ -175,7 +173,7 @@ public class OrderTest {
         replacement.setQuantity(bd("1"));
 
         order.recordValidatedDiscount(
-                "POL-001", null, bd("10"), 0
+                1, 0, bd("10"), 0
         );
 
         order.replaceItem(replacement);
@@ -188,10 +186,10 @@ public class OrderTest {
         );
 
         order.recordValidatedDiscount(
-                "POL-001", null, bd("10"), 0
+                1, 0, bd("10"), 0
         );
 
-        order.removeItem("LINE-001");
+        order.removeItem(1);
 
         check(
                 order.getItems().isEmpty()
@@ -201,7 +199,7 @@ public class OrderTest {
 
         expectException(
                 IllegalArgumentException.class,
-                () -> order.removeItem("UNKNOWN"),
+                () -> order.removeItem(999),
                 "Reject missing order line"
         );
 
@@ -213,15 +211,14 @@ public class OrderTest {
         order.setCustomerNotes("Please prepare carefully");
 
         order.recordValidatedDiscount(
-                "POL-001", null, bd("10"), 0
+                1, 0, bd("10"), 0
         );
 
-        order.setCustomerId("CUS-001");
+        order.setCustomerId(1);
 
         check(
                 order.getPickupName().equals("Mohamed")
-                        && order.getCustomerId()
-                        .equals("CUS-001")
+                        && order.getCustomerId() == 1
                         && order.getCustomerNotes()
                         .equals("Please prepare carefully")
                         && equal(
@@ -231,7 +228,7 @@ public class OrderTest {
 
         expectException(
                 IllegalArgumentException.class,
-                () -> order.setTableSessionId("TABLE-001"),
+                () -> order.setTableSessionId(1),
                 "Reject table session for takeaway"
         );
 
@@ -281,14 +278,14 @@ public class OrderTest {
 
         expectException(
                 IllegalStateException.class,
-                () -> order.removeItem("LINE-001"),
+                () -> order.removeItem(1),
                 "Reject removing item after payment"
         );
 
         expectException(
                 IllegalStateException.class,
                 () -> order.updateQuantity(
-                        "LINE-001", bd("5")),
+                        1, bd("5")),
                 "Reject quantity update after payment"
         );
 
@@ -307,7 +304,7 @@ public class OrderTest {
         expectException(
                 IllegalStateException.class,
                 () -> order.recordValidatedDiscount(
-                        "POL-002", null, bd("5"), 0),
+                        2, 0, bd("5"), 0),
                 "Reject discount changes after payment"
         );
 
@@ -342,7 +339,7 @@ public class OrderTest {
     private static void testCancellation() {
 
         Order order = createOrder(
-                "002", OrderType.TAKEAWAY, "0");
+                2, OrderType.TAKEAWAY, "0");
 
         order.cancel();
 
@@ -362,10 +359,10 @@ public class OrderTest {
     private static void testDineInOrder() {
 
         Order order = createOrder(
-                "003", OrderType.DINE_IN, "0");
+                3, OrderType.DINE_IN, "0");
 
         order.addItem(new OrderItem(
-                "LINE-002",
+                2,
                 createMug(),
                 bd("1"),
                 ""
@@ -377,14 +374,13 @@ public class OrderTest {
                 "Dine-in order requires table session"
         );
 
-        order.setTableSessionId("SESSION-001");
+        order.setTableSessionId(1);
 
         order.changeStatus(OrderStatus.PAID);
 
         check(
                 order.getStatus() == OrderStatus.PAID
-                        && order.getTableSessionId()
-                        .equals("SESSION-001"),
+                        && order.getTableSessionId() == 1,
                 "Pay dine-in order with table session"
         );
     }
@@ -437,14 +433,14 @@ public class OrderTest {
         cappuccino.addOptionGroup(extras);
 
         OrderItem drink = new OrderItem(
-                "LINE-003",
+                3,
                 cappuccino,
                 bd("2"),
                 "Serve hot"
         );
 
         Order order = createOrder(
-                "004", OrderType.TAKEAWAY, "0");
+                4, OrderType.TAKEAWAY, "0");
 
         order.addItem(drink);
 
@@ -531,15 +527,15 @@ public class OrderTest {
     }
 
     private static Order createOrder(
-            String id,
+            int id,
             OrderType type,
             String taxRate) {
 
         return new Order(
-                "ORDER-" + id,
-                "ORD-" + id,
+                id,
+                id,
                 "Guest",
-                "EMP-001",
+                1,
                 type,
                 bd(taxRate)
         );

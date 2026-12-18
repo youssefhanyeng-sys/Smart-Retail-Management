@@ -16,7 +16,7 @@ import java.util.Map;
 
 public class OrderItem {
 
-    private final String lineId;
+    private final int lineId;
     private final Product product;
 
     private DrinkVariant selectedVariant;
@@ -28,12 +28,12 @@ public class OrderItem {
 
     private BigDecimal priceSnapshot;
 
-    public OrderItem(String lineId,
+    public OrderItem(int lineId,
                      Product product,
                      BigDecimal quantity,
                      String specialInstructions) {
 
-        if (lineId == null || lineId.isBlank()) {
+        if (lineId <= 0) {
             throw new IllegalArgumentException(
                     "Invalid order line ID");
         }
@@ -316,7 +316,7 @@ public class OrderItem {
         return List.copyOf(requirements);
     }
 
-    public String getLineId() {
+    public int getLineId() {
 
         return lineId;
     }

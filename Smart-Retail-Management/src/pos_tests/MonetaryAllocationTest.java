@@ -20,7 +20,7 @@ public class MonetaryAllocationTest {
         // Two weighted products with fractional discounts and taxes.
 
         SaleItem first = createItem(
-                "LINE-001",
+                1,
                 "0.333",
                 "99.99",
                 "3.329667",
@@ -28,7 +28,7 @@ public class MonetaryAllocationTest {
         );
 
         SaleItem second = createItem(
-                "LINE-002",
+                2,
                 "0.333",
                 "99.99",
                 "3.329667",
@@ -36,7 +36,7 @@ public class MonetaryAllocationTest {
         );
 
         Sale sale = createSale(
-                "SALE-001",
+                1,
                 List.of(first, second),
                 "68.32"
         );
@@ -126,9 +126,9 @@ public class MonetaryAllocationTest {
         // Test 10: Receipt reconciliation.
 
         Receipt receipt = new Receipt(
-                "REC-001",
+                1,
                 sale,
-                "ORDER-001",
+                1,
                 "Guest",
                 "Ahmed",
                 "Smart Coffee",
@@ -218,7 +218,7 @@ public class MonetaryAllocationTest {
         // This directly tests Sale using an unrounded tax input.
 
         SaleItem tinyItem = createItem(
-                "LINE-003",
+                3,
                 "0.001",
                 "4.90",
                 "0",
@@ -226,7 +226,7 @@ public class MonetaryAllocationTest {
         );
 
         Sale tinySale = createSale(
-                "SALE-002",
+                2,
                 List.of(tinyItem),
                 "0.01"
         );
@@ -243,7 +243,7 @@ public class MonetaryAllocationTest {
         // Test 15: Completely discounted weighted product.
 
         SaleItem freeItem = createItem(
-                "LINE-004",
+                4,
                 "0.333",
                 "99.99",
                 "33.29667",
@@ -251,7 +251,7 @@ public class MonetaryAllocationTest {
         );
 
         Sale freeSale = createSale(
-                "SALE-003",
+                3,
                 List.of(freeItem),
                 "0.00"
         );
@@ -303,7 +303,7 @@ public class MonetaryAllocationTest {
     }
 
     private static SaleItem createItem(
-            String lineId,
+            int lineId,
             String quantity,
             String unitPrice,
             String discount,
@@ -311,7 +311,7 @@ public class MonetaryAllocationTest {
 
         return new SaleItem(
                 lineId,
-                "PRODUCT-001",
+                1,
                 "Coffee Beans",
                 "",
                 "",
@@ -324,7 +324,7 @@ public class MonetaryAllocationTest {
     }
 
     private static Sale createSale(
-            String saleId,
+            int saleId,
             List<SaleItem> items,
             String paymentAmount) {
 
@@ -334,12 +334,11 @@ public class MonetaryAllocationTest {
 
         return new Sale(
                 saleId,
-                "EMP-001",
+                1,
                 LocalDateTime.now(),
-                "",
-                "ORDER-" + saleId,
-                null,
-                "SHIFT-001",
+                saleId,
+                0,
+                1,
                 items,
                 cash.pay(decimal(paymentAmount))
         );

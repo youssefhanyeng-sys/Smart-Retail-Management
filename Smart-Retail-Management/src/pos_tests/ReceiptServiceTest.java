@@ -176,8 +176,8 @@ public class ReceiptServiceTest {
                 LocalDateTime.of(2026, 12, 18, 14, 30);
 
         SaleItem item = new SaleItem(
-                "LINE-001",
-                "PROD-001",
+                1,
+                1,
                 "Cappuccino",
                 "Large",
                 "Extra milk",
@@ -197,21 +197,20 @@ public class ReceiptServiceTest {
                 );
 
         Sale sale = new Sale(
-                "SALE-001",
-                "EMP-001",
+                1,
+                1,
                 timestamp,
-                "",
-                "ORDER-001",
-                "CUS-001",
-                "SHIFT-001",
+                1,
+                1,
+                1,
                 List.of(item),
                 payment
         );
 
         return new Receipt(
-                "REC-001",
+                1,
                 sale,
-                "ORDER-001",
+                1,
                 "محمد",
                 "Ahmed",
                 "Smart Coffee",
