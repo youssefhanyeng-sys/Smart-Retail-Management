@@ -73,8 +73,7 @@ public class AppState {
     private List<LoyaltyAccount> loyaltyAccounts;
     private List<LoyaltyMovement> loyaltyMovements;
 
-    // Notifications
-    private List<Notification> notifications;
+    // Add notification storage and snapshot support when Mohamed supplies the model.
 
     // System Management
     private IdGenerator idGenerator;
@@ -117,9 +116,6 @@ public class AppState {
         loyaltyAccounts = new ArrayList<>();
         loyaltyMovements = new ArrayList<>();
 
-        // Notifications
-        notifications = new ArrayList<>();
-
         // System Management
         orderCounters = new HashMap<>();
         receiptCounters = new HashMap<>();
@@ -135,8 +131,8 @@ public class AppState {
      * stable during copying. Validation and version increments happen separately.
      */
     public AppState createSnapshot() {
-        if (!employees.isEmpty() || !notifications.isEmpty()) {
-            throw new UnsupportedOperationException("Employee and notification snapshot support is pending");
+        if (!employees.isEmpty()) {
+            throw new UnsupportedOperationException("Employee snapshot support is pending");
         }
         AppState copy = new AppState(getIdCounters());
         copy.version = version;
@@ -286,13 +282,6 @@ public class AppState {
     }
 
 
-// ==================== NOTIFICATIONS ====================
-
-    public List<Notification> getNotifications() {
-        return List.copyOf(notifications);
-    }
-
-
 // ==================== SYSTEM MANAGEMENT ====================
 
     public Map<String, Integer> getOrderCounters() {
@@ -423,12 +412,6 @@ public class AppState {
         reserveId(IdGenerator.Category.LOYALTY_MOVEMENT, movement.getMovementId());
     }
 
-
-// ==================== NOTIFICATIONS ====================
-
-    public void addNotification(Notification notification) {
-        addToList(notifications, notification);
-    }
 
     // ==================== SYSTEM COUNTERS ====================
 

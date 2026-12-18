@@ -21,6 +21,7 @@ public class KitchenTicket {
 
     private OrderStatus status;
 
+    // Preserve original timestamps for both UI and persistence snapshots.
     public KitchenTicket(KitchenTicket source) {
         this(source.ticketId, source.orderId, source.orderNumber, source.pickupName,
                 source.tableNumber, source.queuedAt);
