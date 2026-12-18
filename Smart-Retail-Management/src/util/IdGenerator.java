@@ -23,7 +23,15 @@ public final class IdGenerator {
         SHIFT,
         LOYALTY_MOVEMENT,
         AUDIT_LOG,
-        EXPENSE
+        EXPENSE,
+        STOCK_ITEM,
+        PRODUCT_CATEGORY,
+        RECIPE,
+        DRINK_VARIANT,
+        DRINK_OPTION,
+        OPTION_GROUP,
+        DISCOUNT_POLICY,
+        NOTIFICATION
     }
 
     private final EnumMap<Category, Integer> lastIssued =
