@@ -63,6 +63,29 @@ public class OrderItem {
         refreshPriceSnapshot();
     }
 
+    /** Stored lines may refer to products and variants that have since been retired. */
+    public OrderItem(int id, Product product, BigDecimal quantity, String notes, BigDecimal price,
+                     String variantId, List<SelectedOption> selections) {
+        if (id <= 0 || product == null || price.signum() < 0) throw new IllegalArgumentException("Invalid line");
+        this.lineId = id;
+        this.product = product;
+        this.specialInstructions = notes;
+        this.priceSnapshot = price;
+        setQuantity(quantity);
+        options = new ArrayList<>(selections);
+        if (variantId != null) {
+            if (!(product instanceof MenuItem menu) || menu.findVariant(variantId) == null) {
+                throw new IllegalArgumentException("Unknown variant");
+            }
+            selectedVariant = menu.findVariant(variantId);
+        }
+        var seen = new java.util.HashSet<String>();
+        for (SelectedOption selection : options) {
+            findOptionGroup(selection.getOption());
+            if (!seen.add(selection.getOption().getOptionId())) throw new IllegalArgumentException("Duplicate option");
+        }
+    }
+
     // Copy constructor for defensive copying
 
     OrderItem(OrderItem original) {
@@ -78,6 +101,34 @@ public class OrderItem {
                 original.specialInstructions;
 
         this.priceSnapshot = original.priceSnapshot;
+    }
+
+    OrderItem(OrderItem source, Product copiedProduct) {
+        lineId = source.lineId;
+        product = copiedProduct;
+        quantity = source.quantity;
+        specialInstructions = source.specialInstructions;
+        priceSnapshot = source.priceSnapshot;
+        options = new ArrayList<>();
+        if (source.selectedVariant == null && source.options.isEmpty()) return;
+        if (!(product instanceof MenuItem menu)) {
+            throw new IllegalStateException("Missing menu for line " + lineId);
+        }
+        if (source.selectedVariant != null) {
+            String id = source.selectedVariant.getVariantId();
+            selectedVariant = menu.findVariant(id);
+            if (selectedVariant == null) throw new IllegalStateException("Missing variant " + id);
+        }
+        for (SelectedOption selected : source.options) {
+            String groupId = source.findOptionGroup(selected.getOption()).getGroupId();
+            String optionId = selected.getOption().getOptionId();
+            DrinkOption copy = menu.getOptionGroups().stream()
+                    .filter(group -> group.getGroupId().equals(groupId))
+                    .flatMap(group -> group.getOptions().stream())
+                    .filter(option -> option.getOptionId().equals(optionId))
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Missing option " + optionId));
+            options.add(new SelectedOption(selected, copy));
+        }
     }
 
     public void setQuantity(BigDecimal quantity) {

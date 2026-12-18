@@ -53,6 +53,11 @@ public class MenuItem extends UnitProduct {
         optionGroups.add(group);
     }
 
+    /** Includes retired variants still referenced by historical orders. */
+    public List<DrinkVariant> getAllVariants() {
+        return List.copyOf(variants);
+    }
+
     public List<DrinkVariant> getAvailableVariants() {
         List<DrinkVariant> result = new ArrayList<>();
         for (DrinkVariant v : variants) {

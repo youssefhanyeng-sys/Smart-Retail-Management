@@ -80,6 +80,20 @@ public final class SaleItem {
         this.netAmount = grossAmount.subtract(allocatedDiscount);
     }
 
+    /** Cumulative cent allocation can differ from rounding an individual line. */
+    public static SaleItem restore(int id, int product, String name, String variant, String options,
+                                   BigDecimal quantity, BigDecimal price, BigDecimal discount,
+                                   BigDecimal tax, BigDecimal cost, BigDecimal net) {
+        SaleItem base = new SaleItem(id, product, name, variant, options, quantity, price, BigDecimal.ZERO, tax, cost);
+        // Net and discount each subtract two rounded cumulative amounts. Each difference
+        // can deviate by less than one cent from its unrounded amount.
+        if (net.signum() < 0 || discount.signum() < 0
+                || net.add(discount).subtract(quantity.multiply(price)).abs().compareTo(new BigDecimal("0.02")) >= 0) {
+            throw new IllegalArgumentException("Invalid posted sale line");
+        }
+        return new SaleItem(base, net.setScale(2), discount.setScale(2), tax.setScale(2));
+    }
+
     // Creates an immutable snapshot of the posted monetary amounts.
     SaleItem(SaleItem original,
              BigDecimal postedNetAmount,

@@ -8,5 +8,9 @@ public interface DataStore {
     AppState load() throws IOException;
     boolean exists();
 
+    /** A missing publication means first run. Corrupt data must propagate as a failure. */
+    default AppState loadOrEmpty() throws IOException {
+        return exists() ? load() : new AppState();
+    }
 
 }

@@ -12,6 +12,13 @@ public class LoyaltyAccount {
     private MembershipTier tier;
     private final LocalDate createdDate;
 
+    public LoyaltyAccount(LoyaltyAccount source) {
+        customerId = source.customerId;
+        pointsBalance = source.pointsBalance;
+        tier = source.tier;
+        createdDate = source.createdDate;
+    }
+
     private static final BigDecimal SILVER_MINIMUM_SPEND =
             new BigDecimal("500.00");
 
@@ -36,6 +43,14 @@ public class LoyaltyAccount {
 
     public int getCustomerId() {
         return customerId;
+    }
+
+    public static LoyaltyAccount restore(int customerId, LocalDate date, int points, MembershipTier tier) {
+        LoyaltyAccount account = new LoyaltyAccount(customerId, date);
+        if (points < 0) throw new IllegalArgumentException("Negative loyalty balance");
+        account.pointsBalance = points;
+        account.tier = Objects.requireNonNull(tier);
+        return account;
     }
 
     public LocalDate getCreatedDate() {

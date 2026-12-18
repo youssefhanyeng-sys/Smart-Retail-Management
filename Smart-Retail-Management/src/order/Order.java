@@ -1,12 +1,14 @@
 package order;
 
 import product.MenuItem;
+import product.Product;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class Order {
 
@@ -44,12 +46,47 @@ public class Order {
 
     private int redeemedPoints;
 
+    /** Preserve historical state without invoking checkout or sampling the clock. */
+    public Order(Order source, Map<String, Product> copiedProducts) {
+        orderId = source.orderId;
+        orderNumber = source.orderNumber;
+        pickupName = source.pickupName;
+        customerId = source.customerId;
+        cashierId = source.cashierId;
+        tableSessionId = source.tableSessionId;
+        type = source.type;
+        status = source.status;
+        createdAt = source.createdAt;
+        paidAt = source.paidAt;
+        completedAt = source.completedAt;
+        discountAmount = source.discountAmount;
+        taxAmount = source.taxAmount;
+        taxRatePercent = source.taxRatePercent;
+        customerNotes = source.customerNotes;
+        discountPolicyId = source.discountPolicyId;
+        discountApproverId = source.discountApproverId;
+        approvedDiscount = source.approvedDiscount;
+        redeemedPoints = source.redeemedPoints;
+        items = new ArrayList<>(source.items.size());
+        for (OrderItem item : source.items) {
+            String id = item.getProduct().getProductId();
+            Product copy = copiedProducts.get(id);
+            if (copy == null) throw new IllegalStateException("Missing product " + id + " in order " + orderId);
+            items.add(new OrderItem(item, copy));
+        }
+    }
+
     public Order(int orderId,
                  int orderNumber,
                  String pickupName,
                  int cashierId,
                  OrderType type,
                  BigDecimal taxRatePercent) {
+        this(orderId, orderNumber, pickupName, cashierId, type, taxRatePercent, LocalDateTime.now());
+    }
+
+    private Order(int orderId, int orderNumber, String pickupName, int cashierId, OrderType type,
+                  BigDecimal taxRatePercent, LocalDateTime createdAt) {
 
         if (orderId <= 0) {
             throw new IllegalArgumentException(
@@ -90,7 +127,7 @@ public class Order {
         this.type = type;
         this.taxRatePercent = taxRatePercent;
 
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = java.util.Objects.requireNonNull(createdAt);
         this.status = OrderStatus.DRAFT;
 
         this.items = new ArrayList<>();
@@ -99,6 +136,42 @@ public class Order {
         this.customerNotes = "";
 
         invalidateDiscount();
+    }
+
+    /** Restore recorded facts without rechecking today's prices or running checkout. */
+    public static Order restore(int id, int number, String name, int cashier, OrderType type, BigDecimal rate,
+                                LocalDateTime created, int customer, int session, String notes,
+                                List<OrderItem> lines, int policy, int approver, BigDecimal discount,
+                                int points, BigDecimal tax, OrderStatus status, LocalDateTime paid,
+                                LocalDateTime completed) {
+        Order order = new Order(id, number, name, cashier, type, rate, created);
+        order.setCustomerId(customer);
+        order.setTableSessionId(session);
+        order.setCustomerNotes(notes);
+        var seen = new java.util.HashSet<Integer>();
+        for (OrderItem line : lines) {
+            if (!seen.add(line.getLineId())) throw new IllegalArgumentException("Duplicate order line");
+            order.items.add(new OrderItem(line));
+        }
+        if (policy != 0) order.recordValidatedDiscount(policy, approver, discount, points);
+        else if (approver != 0 || discount.signum() != 0 || points != 0) {
+            throw new IllegalArgumentException("Missing discount policy");
+        }
+        boolean requiresPayment = status != OrderStatus.DRAFT && status != OrderStatus.CANCELLED;
+        if (status == null || (paid != null) != requiresPayment
+                || (completed != null) != (status == OrderStatus.COMPLETED)
+                || (paid != null && (paid.isBefore(created) || lines.isEmpty()
+                    || (type == OrderType.DINE_IN && session == 0)))
+                || (completed != null && completed.isBefore(paid))
+                || ((status == OrderStatus.PREPARING || status == OrderStatus.READY) && !order.requiresPreparation())
+                || order.calculateTax().compareTo(tax) != 0) {
+            throw new IllegalArgumentException("Invalid history for order " + id);
+        }
+        order.status = status;
+        order.paidAt = paid;
+        order.completedAt = completed;
+        order.taxAmount = tax;
+        return order;
     }
 
     private void requireDraft() {

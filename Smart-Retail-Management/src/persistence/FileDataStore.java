@@ -1,21 +1,232 @@
 package persistence;
 
+import Setup.CoffeeShop;
+import Setup.StoreSettings;
+
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.io.Writer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.Objects;
+import java.util.Properties;
 
 public class FileDataStore implements DataStore {
+    private static final String SCHEMA = "1";
+    private static final String MANIFEST = "manifest.properties";
+    private static final String BUSINESS = "business.properties";
+    private final Path dataDirectory;
+    private final Path snapshots;
+    private final Path pointer;
+    private final CsvFileHandler csv = new CsvFileHandler();
+    private final SettingsFileHandler settings = new SettingsFileHandler();
+    private final BackupManager backups;
 
+    public FileDataStore() {
+        this(Path.of("data"));
+    }
+
+    public FileDataStore(Path dataDirectory) {
+        this(dataDirectory, dataDirectory.resolve("backups"));
+    }
+
+    public FileDataStore(Path dataDirectory, Path backupDirectory) {
+        this.dataDirectory = dataDirectory.toAbsolutePath().normalize();
+        snapshots = this.dataDirectory.resolve("snapshots");
+        pointer = this.dataDirectory.resolve("current_snapshot.properties");
+        backups = new BackupManager(this.dataDirectory, backupDirectory, this::loadSnapshot);
+    }
+
+    public BackupManager getBackupManager() {
+        return backups;
+    }
+
+    /** The coordinator owns version increments. Never replace an already published version. */
     @Override
     public void save(AppState state) throws IOException {
+        Objects.requireNonNull(state);
+        Files.createDirectories(snapshots);
+        try (var channel = FileChannel.open(dataDirectory.resolve(".writer.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var lock = channel.tryLock()) {
+            if (lock == null) throw new IOException("Another writer is saving");
+            AppState previous = hasPublication() ? loadPublished() : null;
+            if (previous != null && state.getVersion() <= previous.getVersion()) {
+                throw new IOException("Snapshot version must advance beyond " + previous.getVersion());
+            }
+            if (!state.validateReferences()) throw new IOException("Invalid state");
+            AppState candidate = state.createSnapshot();
+            publish(candidate, previous);
+        } catch (RuntimeException failure) {
+            throw new IOException("Could not save snapshot " + state.getVersion(), failure);
+        }
+    }
 
+    private void publish(AppState state, AppState previous) throws IOException {
+        long version = state.getVersion();
+        Path destination = snapshots.resolve(Long.toString(version));
+        if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Snapshot directory already exists: " + destination);
+        }
+        Path staging = Files.createTempDirectory(snapshots, ".pending-");
+        Path temporaryPointer = null;
+        Path unpublished = staging;
+        try {
+            writeSnapshot(staging, state);
+            AppState verified = loadSnapshot(staging);
+            if (verified.getVersion() != version) throw new IOException("Incorrect staged version");
+            if (previous != null) backups.createBackup(previous);
+
+            Properties publication = new Properties();
+            publication.setProperty("snapshotVersion", Long.toString(version));
+            publication.setProperty("manifestHash", BackupManager.sha256(staging.resolve(MANIFEST)));
+            temporaryPointer = Files.createTempFile(dataDirectory, ".pointer-", ".tmp");
+            writeProperties(temporaryPointer, publication);
+            Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE);
+            unpublished = destination;
+            Files.move(temporaryPointer, pointer, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException failure) {
+            // Only clean up the files created for this attempt. Never remove a committed snapshot.
+            try {
+                if (temporaryPointer != null) Files.deleteIfExists(temporaryPointer);
+                try (var files = Files.newDirectoryStream(unpublished)) {
+                    for (Path file : files) Files.delete(file);
+                }
+                Files.delete(unpublished);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
+    private void writeSnapshot(Path directory, AppState state) throws IOException {
+        Properties manifest = new Properties();
+        manifest.setProperty("schemaVersion", SCHEMA);
+        manifest.setProperty("snapshotVersion", Long.toString(state.getVersion()));
+        CoffeeShop shop = state.getCoffeeShop();
+        StoreSettings rules = shop == null ? null : shop.getSettings();
+        Properties business = new Properties();
+        business.setProperty("shopPresent", Boolean.toString(shop != null));
+        business.setProperty("settingsPresent", Boolean.toString(rules != null));
+        Path file = directory.resolve(BUSINESS);
+        writeProperties(file, business);
+        if (rules != null) settings.saveSettings(file, rules);
+        manifest.setProperty("sha256." + BUSINESS, BackupManager.sha256(file));
+        SnapshotWriter.encode(state).write(directory, csv, manifest);
+        writeProperties(directory.resolve(MANIFEST), manifest);
+    }
+
+    private static void writeProperties(Path path, Properties properties) throws IOException {
+        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+            properties.store(writer, "Smart Coffee snapshot");
+        }
     }
 
     @Override
     public AppState load() throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet");
+        if (!hasPublication()) throw new NoSuchFileException(pointer.toString());
+        return loadPublished();
     }
 
+    /** Load and validate just once when opening the coordinator. */
+    @Override
+    public AppState loadOrEmpty() throws IOException {
+        return hasPublication() ? loadPublished() : new AppState();
+    }
+
+    private AppState loadPublished() throws IOException {
+        try {
+            Properties publication = BackupManager.readProperties(pointer);
+            String version = publication.getProperty("snapshotVersion", "");
+            if (!version.matches("0|[1-9][0-9]{0,18}")) throw new IOException("Invalid snapshot pointer");
+            Path directory = snapshots.resolve(version);
+            if (!BackupManager.sha256(directory.resolve(MANIFEST)).equals(publication.getProperty("manifestHash"))) {
+                throw new IOException("Published manifest checksum mismatch");
+            }
+            AppState result = loadSnapshot(directory);
+            if (!Long.toString(result.getVersion()).equals(version)) throw new IOException("Wrong published version");
+            return result;
+        } catch (NoSuchFileException missing) {
+            throw new IOException("Published snapshot is incomplete", missing);
+        }
+    }
+
+    private AppState loadSnapshot(Path directory) throws IOException {
+        try {
+            long version = BackupManager.verify(directory);
+            Properties manifest = BackupManager.readProperties(directory.resolve(MANIFEST));
+            if (!SCHEMA.equals(manifest.getProperty("schemaVersion"))) throw new IOException("Unsupported schema");
+            // verify() checks every file against the manifest. Reject even checksummed
+            // extensions we could silently discard on the next save.
+            long fileCount = manifest.stringPropertyNames().stream().filter(k -> k.startsWith("sha256.")).count();
+            if (fileCount != SnapshotTables.Table.values().length + 1) throw new IOException("Unexpected snapshot files");
+            Path file = directory.resolve(BUSINESS);
+            Properties business = BackupManager.readProperties(file);
+            boolean shopPresent = flag(business, "shopPresent");
+            boolean settingsPresent = flag(business, "settingsPresent");
+            if (settingsPresent && !shopPresent) throw new IOException("Settings without a shop");
+            CoffeeShop shop = shopPresent ? new CoffeeShop() : null;
+            if (settingsPresent) shop.setSettings(settings.loadSettings(file));
+            SnapshotTables tables = SnapshotTables.read(directory, csv, manifest);
+            AppState state = new SnapshotReader(tables).decode(version);
+            if (shop != null) state.setCoffeeShop(shop);
+            if (!state.validateReferences()) throw new IOException("Broken references or balances");
+            tables.verifyRoundTrip(SnapshotWriter.encode(state));
+            return state;
+        } catch (RuntimeException invalid) {
+            throw new IOException("Cannot reconstruct snapshot " + directory, invalid);
+        }
+    }
+
+    private static boolean flag(Properties values, String key) throws IOException {
+        return switch (values.getProperty(key, "")) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IOException("Invalid " + key);
+        };
+    }
+
+    private boolean hasPublication() throws IOException {
+        if (!Files.notExists(pointer, LinkOption.NOFOLLOW_LINKS)) return true;
+        if (!Files.notExists(snapshots)) {
+            try (var entries = Files.newDirectoryStream(snapshots)) {
+                for (Path entry : entries) {
+                    if (!entry.getFileName().toString().startsWith(".pending-")) {
+                        throw new IOException("Snapshot pointer missing from existing store");
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** DataStore.exists has no checked exception: corruption must never trigger first-run setup. */
     @Override
     public boolean exists() {
-        throw new UnsupportedOperationException("Not implemented yet");
+        try {
+            if (!hasPublication()) return false;
+            loadPublished();
+            return true;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    public boolean validateFiles(Path snapshot) {
+        try {
+            loadSnapshot(snapshot);
+            return true;
+        } catch (IOException invalid) {
+            return false;
+        }
+    }
+
+    /** Returns an unpublished candidate. Owner approval is required before replacing live data. */
+    public AppState recoverLastValidSnapshot() throws IOException {
+        var valid = backups.listBackups();
+        if (valid.isEmpty()) throw new IOException("No verified backup available");
+        return backups.restoreBackup(valid.get(valid.size() - 1));
     }
 }

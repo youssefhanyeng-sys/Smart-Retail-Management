@@ -21,6 +21,15 @@ public class KitchenTicket {
 
     private OrderStatus status;
 
+    public KitchenTicket(KitchenTicket source) {
+        this(source.ticketId, source.orderId, source.orderNumber, source.pickupName,
+                source.tableNumber, source.queuedAt);
+        assignedBaristaId = source.assignedBaristaId;
+        startedAt = source.startedAt;
+        readyAt = source.readyAt;
+        status = source.status;
+    }
+
     public KitchenTicket(int ticketId,
                          int orderId,
                          int orderNumber,
@@ -69,6 +78,24 @@ public class KitchenTicket {
         this.readyAt = null;
 
         this.status = OrderStatus.PAID;
+    }
+
+    public static KitchenTicket restore(int id, int orderId, int number, String name, int table,
+                                        LocalDateTime queued, int barista, LocalDateTime started,
+                                        LocalDateTime ready, OrderStatus status) {
+        KitchenTicket ticket = new KitchenTicket(id, orderId, number, name, table, queued);
+        if (barista != 0) ticket.assignBarista(barista);
+        boolean prepared = status == OrderStatus.READY || status == OrderStatus.COMPLETED;
+        if ((status != OrderStatus.PAID && status != OrderStatus.PREPARING && !prepared)
+                || (started != null) != (status != OrderStatus.PAID) || (ready != null) != prepared
+                || (started != null && (barista == 0 || started.isBefore(queued)))
+                || (ready != null && ready.isBefore(started))) {
+            throw new IllegalArgumentException("Invalid kitchen history");
+        }
+        ticket.startedAt = started;
+        ticket.readyAt = ready;
+        ticket.status = status;
+        return ticket;
     }
 
     public void assignBarista(int employeeId) {

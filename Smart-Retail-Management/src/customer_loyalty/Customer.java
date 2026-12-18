@@ -14,6 +14,15 @@ public final class Customer {
     private final LocalDate registrationDate;
     private boolean active;
 
+    public Customer(Customer source) {
+        customerId = source.customerId;
+        fullName = source.fullName;
+        phone = source.phone;
+        email = source.email;
+        registrationDate = source.registrationDate;
+        active = source.active;
+    }
+
     public Customer(int customerId, String fullName, String phone,
                     String email, LocalDate registrationDate,
                     boolean active) {
@@ -58,6 +67,26 @@ public final class Customer {
 
     public static Customer guest(String pickupName) {
         return new Customer(pickupName);
+    }
+
+    /** Loading must never ask the console to correct a corrupt record. */
+    public static Customer restore(int id, String name, String phone, String email, LocalDate date, boolean active) {
+        if (id == 0 && !active && phone == null && email == null && date == null) return guest(name);
+        if (id <= 0 || name == null || name.isBlank() || !name.matches("[a-zA-Z ]+")
+                || phone == null || !phone.matches("01[0125][0-9]{8}")
+                || (email != null && !email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"))) {
+            throw new IllegalArgumentException("Invalid stored customer " + id);
+        }
+        return new Customer(id, name, phone, date, email, active);
+    }
+
+    private Customer(int id, String name, String phone, LocalDate date, String email, boolean active) {
+        customerId = id;
+        fullName = name;
+        this.phone = phone;
+        registrationDate = date;
+        this.email = email;
+        this.active = active;
     }
 
     public boolean isGuest() {

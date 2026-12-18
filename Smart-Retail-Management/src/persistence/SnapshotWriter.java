@@ -1,0 +1,164 @@
+package persistence;
+
+import order.Order;
+import payment.PaymentResult;
+import product.MenuItem;
+import product.WeightedProduct;
+import transaction.sale.Sale;
+import transaction.returns.Return;
+import java.util.Map;
+import java.util.TreeMap;
+
+import static persistence.SnapshotTables.Table.*;
+
+/** Encode scalar fields and foreign keys only. */
+final class SnapshotWriter {
+    private SnapshotWriter() {}
+
+    static SnapshotTables encode(AppState state) {
+        SnapshotTables t = new SnapshotTables();
+        counters(t, "id", state.getIdCounters());
+        counters(t, "order", state.getOrderCounters());
+        counters(t, "receipt", state.getReceiptCounters());
+        for (int i = 0, count = state.getShifts().size(); i < count; i++) t.add(SHIFTS, i);
+        for (int i = 0, count = state.getAuditLogs().size(); i < count; i++) t.add(AUDIT_LOGS, i);
+        for (var c : state.getCategories()) t.add(CATEGORIES, c.getCategoryId(), c.getName(), c.getDescription(), c.isActive());
+        for (var recipe : state.getRecipes()) {
+            t.add(RECIPES, recipe.getRecipeId(), recipe.getName());
+            for (var item : recipe.getIngredients()) {
+                t.add(RECIPE_ITEMS, recipe.getRecipeId(), item.getStockId(), item.getRequiredQuantity());
+            }
+        }
+        for (var p : state.getProducts()) {
+            t.add(PRODUCTS, p.getProductId(), p.getClass().getSimpleName(), p.getSku(), p.getName(),
+                    p.getDescription(), p.getCategoryId(), p.getBasePrice(), p.getImagePath(),
+                    p.getStockId(), p.isActive(), p.isAvailable(),
+                    p instanceof WeightedProduct w ? w.getSellingUnit() : null,
+                    p instanceof MenuItem m ? m.getPreparationMinutes() : null);
+            if (p instanceof MenuItem menu) writeMenu(t, menu);
+        }
+        for (var r : state.getStockItems()) {
+            t.add(STOCK_ITEMS, r.getStockId(), r.getName(), r.getBaseUnit(), r.getReorderLevel(),
+                    r.getTargetLevel(), r.isPerishable());
+        }
+        for (var r : state.getBatches()) {
+            t.add(STOCK_BATCHES, r.getBatchId(), r.getStockId(), r.getPurchaseId(), r.getInitialQuantity(),
+                    r.getUnitCost(), r.getReceivedDate(), r.getExpiryDate(),
+                    r.getRemainingQuantity());
+        }
+        for (var r : state.getStockMovements()) {
+            t.add(STOCK_MOVEMENTS, r.getMovementId(), r.getBatchId(), r.getTransactionId(), r.getSaleLineId(),
+                    r.getEmployeeId(), r.getType(), r.getQuantityChange(), r.getRecordedUnitCost(),
+                    r.getTimestamp(), r.getReason());
+        }
+        for (var r : state.getSuppliers()) {
+            t.add(SUPPLIERS, r.getSupplierId(), r.getCompanyName(), r.getContactPerson(), r.getPhone(),
+                    r.getEmail(), r.getAddress(), r.getNotes(), r.isActive());
+        }
+        for (var r : state.getCustomers()) {
+            t.add(CUSTOMERS, r.getCustomerId(), r.getFullName(), r.getPhone(), r.getEmail(),
+                    r.getRegistrationDate(), r.getActive());
+        }
+        for (var r : state.getLoyaltyAccounts()) {
+            t.add(LOYALTY_ACCOUNTS, r.getCustomerId(), r.getCreatedDate(), r.getPointsBalance(), r.getTier());
+        }
+        for (var r : state.getLoyaltyMovements()) {
+            t.add(LOYALTY_MOVEMENTS, r.getMovementId(), r.getCustomerId(), r.getTransactionId(),
+                    r.getPointsChange(), r.getReason(), r.getTimestamp());
+        }
+        for (var r : state.getDiscounts()) {
+            t.add(DISCOUNTS, r.getPolicyId(), r.getName(), r.getType(), r.getDiscountValue(),
+                    r.getMinimumOrder(), r.getValidFrom(), r.getValidTo(), r.isRequiresApproval(),
+                    r.isActive());
+        }
+        for (var r : state.getKitchenTickets()) {
+            t.add(KITCHEN_TICKETS, r.getTicketId(), r.getOrderId(), r.getOrderNumber(), r.getPickupName(),
+                    r.getTableNumber(), r.getQueuedAt(), r.getAssignedBaristaId(), r.getStartedAt(),
+                    r.getReadyAt(), r.getStatus());
+        }
+        for (var r : state.getReceipts()) {
+            t.add(RECEIPTS, r.getReceiptNumber(), r.getSaleId(), r.getOrderNumber(), r.getCustomerName(),
+                    r.getCashierName(), r.getStoreName(), r.getStoreAddress(), r.getCurrency(),
+                    r.getIssuedAt());
+        }
+        for (Order order : state.getOrders()) writeOrder(t, order);
+        writeTransactions(t, state);
+        return t;
+    }
+
+    private static <K extends Comparable<K>> void counters(SnapshotTables t, String kind, Map<K, Integer> values) {
+        new TreeMap<>(values).forEach((key, value) -> t.add(COUNTERS, kind, key, value));
+    }
+
+    private static void writeMenu(SnapshotTables t, MenuItem menu) {
+        String product = menu.getProductId();
+        for (var v : menu.getAllVariants()) {
+            var recipe = v.getRecipe();
+            t.add(VARIANTS, product, v.getVariantId(), v.getSizeName(), v.getPrice(), v.isAvailable(),
+                    recipe.getRecipeId(), recipe.getName());
+            for (var item : recipe.getIngredients()) {
+                t.add(VARIANT_ITEMS, product, v.getVariantId(), item.getStockId(), item.getRequiredQuantity());
+            }
+        }
+        for (var g : menu.getOptionGroups()) {
+            t.add(OPTION_GROUPS, product, g.getGroupId(), g.getGroupName(), g.getMinSelections(),
+                    g.getMaxSelections(), g.isRequired());
+            for (var o : g.getOptions()) {
+                t.add(OPTIONS, product, g.getGroupId(), o.getOptionId(), o.getName(), o.getExtraPrice(),
+                        o.getMaxSelection(), o.isAvailable());
+                for (var a : o.getAdjustments()) {
+                    t.add(ADJUSTMENTS, product, g.getGroupId(), o.getOptionId(), a.getStockId(), a.getQuantityDelta());
+                }
+            }
+        }
+    }
+
+    private static void writeOrder(SnapshotTables t, Order o) {
+        t.add(ORDERS, o.getOrderId(), o.getOrderNumber(), o.getPickupName(), o.getCashierId(), o.getType(),
+                o.getTaxRatePercent(), o.getCreatedAt(), o.getCustomerId(), o.getTableSessionId(),
+                o.getCustomerNotes(), o.getDiscountPolicyId(), o.getDiscountApproverId(),
+                o.getDiscountAmount(), o.getRedeemedPoints(), o.getTaxAmount(), o.getStatus(),
+                o.getPaidAt(), o.getCompletedAt());
+        for (var line : o.getItems()) {
+            var variant = line.getSelectedVariant();
+            t.add(ORDER_ITEMS, o.getOrderId(), line.getLineId(), line.getProduct().getProductId(),
+                    line.getQuantity(), line.getSpecialInstructions(), line.getPriceSnapshot(),
+                    variant == null ? null : variant.getVariantId());
+            for (var choice : line.getOptions()) {
+                t.add(SELECTED_OPTIONS, o.getOrderId(), line.getLineId(), choice.getOption().getOptionId(), choice.getQuantity());
+            }
+        }
+    }
+
+    private static void writeTransactions(SnapshotTables t, AppState state) {
+        for (var transaction : state.getTransactions()) {
+            int id = transaction.getTransactionId();
+            t.add(TRANSACTIONS, id, transaction.getTransactionType(), transaction.getEmployeeId(), transaction.getTimestamp());
+            PaymentResult payment;
+            if (transaction instanceof Sale sale) {
+                payment = sale.getPayment();
+                t.add(SALES, sale.getTransactionId(), sale.getOrderId(), sale.getCustomerId(), sale.getShiftId());
+                for (var line : sale.getItems()) {
+                    t.add(SALE_ITEMS, id, line.getSaleLineId(), line.getProductId(), line.getProductName(),
+                            line.getVariantDescription(), line.getSelectedOptions(),
+                            line.getQuantity(), line.getOriginalUnitPrice(),
+                            line.getAllocatedDiscount(), line.getAllocatedTax(),
+                            line.getRecordedCost(), line.getNetAmount());
+                }
+            } else if (transaction instanceof Return refund) {
+                payment = refund.getRefundResult();
+                t.add(RETURNS, refund.getTransactionId(), refund.getOriginalSaleId(), refund.getApproverId(),
+                        refund.getReason(), refund.getShiftId());
+                for (var line : refund.getItems()) {
+                    t.add(RETURN_ITEMS, id, line.getOriginalSaleLineId(), line.getReturnedQuantity(),
+                            line.getRefundAmountBeforeTax(), line.getReversedTax(), line.isRestock());
+                }
+            } else {
+                throw new IllegalArgumentException("Unsupported transaction " + id);
+            }
+            t.add(PAYMENTS, id, payment.getPaymentId(), payment.getPaymentMethod(), payment.getStatus(),
+                    payment.getRequestedAmount(), payment.getReceivedAmount(), payment.getChange(),
+                    payment.getExternalReference(), payment.getTimestamp());
+        }
+    }
+}

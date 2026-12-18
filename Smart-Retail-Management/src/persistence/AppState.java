@@ -1,9 +1,48 @@
 package persistence;
 
+import java.math.BigDecimal;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.function.Function;
+import util.IdGenerator;
+
+// Mina - Business and Employee Management
+import authentication_and_security.Employee;
+import Shifts.Shift;
+import Shifts.AuditLog;
+import Setup.CoffeeShop;
+
+// Moaz - Products and Inventory
+import product.Product;
+import product.Category;
+import product.Recipe;
+import product.MenuItem;
+import inventory.StockItem;
+import inventory.StockBatch;
+import inventory.StockMovement;
+import inventory.MeasurementUnit;
+import inventory.MovementType;
+import supplier.Supplier;
+
+// Ahmed - Orders and Transactions
+import transaction.Transaction;
+import transaction.sale.Sale;
+import transaction.returns.Return;
+import order.Order;
+import kitchen.KitchenTicket;
+import discount.DiscountPolicy;
+import receipt.Receipt;
+
+// Joe - Customers and Loyalty
+import customer_loyalty.Customer;
+import customer_loyalty.LoyaltyAccount;
+import customer_loyalty.LoyaltyMovement;
+
 
 public class AppState {
 
@@ -29,10 +68,8 @@ public class AppState {
     private List<DiscountPolicy> discounts;
     private List<Receipt> receipts;
 
-    // Customers, Loyalty and Tables
+    // Customers, Loyalty
     private List<Customer> customers;
-    private List<DiningTable> tables;
-    private List<TableSession> tableSessions;
     private List<LoyaltyAccount> loyaltyAccounts;
     private List<LoyaltyMovement> loyaltyMovements;
 
@@ -40,11 +77,18 @@ public class AppState {
     private List<Notification> notifications;
 
     // System Management
+    private IdGenerator idGenerator;
     private Map<String, Integer> orderCounters;
     private Map<String, Integer> receiptCounters;
     private long version;
 
     public AppState() {
+        this(Map.of());
+    }
+
+    /** Restore the last issued entity IDs before loading records. */
+    public AppState(Map<IdGenerator.Category, Integer> savedIdCounters) {
+        idGenerator = new IdGenerator(savedIdCounters);
 
         // Business and Employee Management
         coffeeShop = null;
@@ -68,10 +112,8 @@ public class AppState {
         discounts = new ArrayList<>();
         receipts = new ArrayList<>();
 
-        // Customers, Loyalty and Tables
+        // Customers, Loyalty
         customers = new ArrayList<>();
-        tables = new ArrayList<>();
-        tableSessions = new ArrayList<>();
         loyaltyAccounts = new ArrayList<>();
         loyaltyMovements = new ArrayList<>();
 
@@ -86,6 +128,73 @@ public class AppState {
 
     public long getVersion() {
         return version;
+    }
+
+    /**
+     * Creates an independent editable state. The caller must keep the source
+     * stable during copying. Validation and version increments happen separately.
+     */
+    public AppState createSnapshot() {
+        if (!employees.isEmpty() || !notifications.isEmpty()) {
+            throw new UnsupportedOperationException("Employee and notification snapshot support is pending");
+        }
+        AppState copy = new AppState(getIdCounters());
+        copy.version = version;
+        copy.orderCounters.putAll(orderCounters);
+        copy.receiptCounters.putAll(receiptCounters);
+
+        if (coffeeShop != null) copy.coffeeShop = new CoffeeShop(coffeeShop);
+        // Shift and AuditLog currently have no fields.
+        for (Shift shift : shifts) copy.shifts.add(new Shift());
+        for (AuditLog log : auditLogs) copy.auditLogs.add(new AuditLog());
+
+        SnapshotCatalog catalog = new SnapshotCatalog();
+        Map<String, Product> copiedProducts = new HashMap<>();
+        for (Product product : products) {
+            Product cloned = catalog.copyProduct(product);
+            if (copiedProducts.putIfAbsent(product.getProductId(), cloned) != null) {
+                throw new IllegalStateException("Duplicate product ID " + product.getProductId());
+            }
+            copy.products.add(cloned);
+        }
+        for (Category category : categories) copy.categories.add(SnapshotCatalog.copyCategory(category));
+        for (Recipe recipe : recipes) copy.recipes.add(recipe.copy());
+        for (StockItem stock : stockItems) {
+            copy.stockItems.add(new StockItem(stock.getStockId(), stock.getName(), stock.getBaseUnit(),
+                    stock.getReorderLevel(), stock.getTargetLevel(), stock.isPerishable()));
+        }
+        for (StockBatch batch : batches) copy.batches.add(new StockBatch(batch));
+        for (Supplier supplier : suppliers) {
+            Supplier cloned = new Supplier(supplier.getSupplierId(), supplier.getCompanyName(),
+                    supplier.getContactPerson(), supplier.getPhone(), supplier.getEmail(),
+                    supplier.getAddress(), supplier.getNotes());
+            if (!supplier.isActive()) cloned.deactivate();
+            copy.suppliers.add(cloned);
+        }
+
+        // These records and their nested values are immutable. Only their lists need copying.
+        copy.stockMovements.addAll(stockMovements);
+        copy.receipts.addAll(receipts);
+        for (Transaction transaction : transactions) {
+            if (!(transaction instanceof Sale || transaction instanceof Return)) {
+                throw new UnsupportedOperationException("Unknown transaction type: " + transaction.getClass());
+            }
+            copy.transactions.add(transaction);
+        }
+        for (Order order : orders) copy.orders.add(new Order(order, copiedProducts));
+        for (KitchenTicket ticket : kitchenTickets) copy.kitchenTickets.add(new KitchenTicket(ticket));
+        for (DiscountPolicy policy : discounts) {
+            copy.discounts.add(new DiscountPolicy(policy.getPolicyId(), policy.getName(), policy.getType(),
+                    policy.getDiscountValue(), policy.getMinimumOrder(), policy.getValidFrom(),
+                    policy.getValidTo(), policy.isRequiresApproval(), policy.isActive()));
+        }
+        for (Customer customer : customers) copy.customers.add(new Customer(customer));
+        for (LoyaltyAccount account : loyaltyAccounts) copy.loyaltyAccounts.add(new LoyaltyAccount(account));
+        for (LoyaltyMovement movement : loyaltyMovements) {
+            copy.loyaltyMovements.add(new LoyaltyMovement(movement.getMovementId(), movement.getCustomerId(),
+                    movement.getTransactionId(), movement.getPointsChange(), movement.getReason(), movement.getTimestamp()));
+        }
+        return copy;
     }
 
     // ==================== BUSINESS & EMPLOYEES ====================
@@ -167,13 +276,6 @@ public class AppState {
         return List.copyOf(customers);
     }
 
-    public List<DiningTable> getTables() {
-        return List.copyOf(tables);
-    }
-
-    public List<TableSession> getTableSessions() {
-        return List.copyOf(tableSessions);
-    }
 
     public List<LoyaltyAccount> getLoyaltyAccounts() {
         return List.copyOf(loyaltyAccounts);
@@ -241,6 +343,7 @@ public class AppState {
 
     public void addProduct(Product product) {
         addToList(products, product);
+        reserveId(IdGenerator.Category.PRODUCT, product.getProductId());
     }
 
     public void addCategory(Category category) {
@@ -257,14 +360,17 @@ public class AppState {
 
     public void addBatch(StockBatch batch) {
         addToList(batches, batch);
+        reserveId(IdGenerator.Category.STOCK_BATCH, batch.getBatchId());
     }
 
     public void addStockMovement(StockMovement movement) {
         addToList(stockMovements, movement);
+        reserveId(IdGenerator.Category.STOCK_MOVEMENT, movement.getMovementId());
     }
 
     public void addSupplier(Supplier supplier) {
         addToList(suppliers, supplier);
+        reserveId(IdGenerator.Category.SUPPLIER, supplier.getSupplierId());
     }
 
 
@@ -272,14 +378,22 @@ public class AppState {
 
     public void addTransaction(Transaction transaction) {
         addToList(transactions, transaction);
+        reserveId(IdGenerator.Category.TRANSACTION, transaction.getTransactionId());
+        if (transaction instanceof Sale sale) {
+            for (var line : sale.getItems()) {
+                reserveId(IdGenerator.Category.TRANSACTION_LINE, line.getSaleLineId());
+            }
+        }
     }
 
     public void addOrder(Order order) {
         addToList(orders, order);
+        reserveId(IdGenerator.Category.ORDER, order.getOrderId());
     }
 
     public void addKitchenTicket(KitchenTicket ticket) {
         addToList(kitchenTickets, ticket);
+        reserveId(IdGenerator.Category.KITCHEN_TICKET, ticket.getTicketId());
     }
 
     public void addDiscount(DiscountPolicy discount) {
@@ -288,6 +402,7 @@ public class AppState {
 
     public void addReceipt(Receipt receipt) {
         addToList(receipts, receipt);
+        reserveId(IdGenerator.Category.RECEIPT, receipt.getReceiptNumber());
     }
 
 
@@ -295,15 +410,9 @@ public class AppState {
 
     public void addCustomer(Customer customer) {
         addToList(customers, customer);
+        reserveId(IdGenerator.Category.CUSTOMER, customer.getCustomerId());
     }
 
-    public void addTable(DiningTable table) {
-        addToList(tables, table);
-    }
-
-    public void addTableSession(TableSession session) {
-        addToList(tableSessions, session);
-    }
 
     public void addLoyaltyAccount(LoyaltyAccount account) {
         addToList(loyaltyAccounts, account);
@@ -311,6 +420,7 @@ public class AppState {
 
     public void addLoyaltyMovement(LoyaltyMovement movement) {
         addToList(loyaltyMovements, movement);
+        reserveId(IdGenerator.Category.LOYALTY_MOVEMENT, movement.getMovementId());
     }
 
 
@@ -321,6 +431,35 @@ public class AppState {
     }
 
     // ==================== SYSTEM COUNTERS ====================
+
+    /** Entity IDs are independent of the daily display numbers below. */
+    public synchronized int nextId(IdGenerator.Category category) {
+        return idGenerator.nextId(category);
+    }
+
+    public synchronized Map<IdGenerator.Category, Integer> getIdCounters() {
+        return idGenerator.snapshot();
+    }
+
+    private void reserveId(IdGenerator.Category category, String text) {
+        // Opaque keys such as "SKU-42" have no agreed integer mapping.
+        if (!text.matches("[0-9]+")) return;
+        try {
+            reserveId(category, Integer.parseInt(text));
+        } catch (NumberFormatException outOfRange) {
+            // An ID larger than Integer.MAX_VALUE cannot collide with a generated int.
+        }
+    }
+
+    private synchronized void reserveId(IdGenerator.Category category, int id) {
+        // Imported records may be newer than the saved counters. Never move backwards.
+        Map<IdGenerator.Category, Integer> current = idGenerator.snapshot();
+        if (id <= current.getOrDefault(category, 0)) return;
+        var updated = new EnumMap<IdGenerator.Category, Integer>(IdGenerator.Category.class);
+        updated.putAll(current);
+        updated.put(category, id);
+        idGenerator = new IdGenerator(updated);
+    }
 
     public int nextOrderNumber(String date) {
 
@@ -350,6 +489,229 @@ public class AppState {
         receiptCounters.put(date, next);
 
         return next;
+    }
+
+    // ==================== VERSION MANAGEMENT ====================
+
+    void incrementVersion() {
+        version = Math.incrementExact(version);
+    }
+
+    static AppState restoreCounters(long version, Map<IdGenerator.Category, Integer> ids,
+                                    Map<String, Integer> orders, Map<String, Integer> receipts) {
+        if (version < 0) throw new IllegalArgumentException("Invalid version");
+        AppState state = new AppState(ids);
+        state.version = version;
+        state.orderCounters.putAll(orders);
+        state.receiptCounters.putAll(receipts);
+        return state;
+    }
+
+    // ==================== VALIDATION ====================
+
+    /** Checks keys, compatible parent links, quantities and recorded balances. */
+    public boolean validateReferences() {
+        return hasUniqueRecordIds()
+                && hasValidInventory()
+                && hasValidOrderLinks()
+                && hasValidTransactions();
+    }
+
+    private boolean hasUniqueRecordIds() {
+        return hasUniqueIds(products, Product::getProductId)
+                && hasUniqueIds(categories, Category::getCategoryId)
+                && hasUniqueIds(recipes, Recipe::getRecipeId)
+                && hasUniqueIds(stockItems, StockItem::getStockId)
+                && hasUniqueIds(batches, StockBatch::getBatchId)
+                && hasUniqueIds(stockMovements, StockMovement::getMovementId)
+                && hasUniqueIds(suppliers, Supplier::getSupplierId)
+                && hasUniqueIds(transactions, Transaction::getTransactionId)
+                && hasUniqueIds(orders, Order::getOrderId)
+                && hasUniqueIds(kitchenTickets, KitchenTicket::getTicketId)
+                && hasUniqueIds(discounts, DiscountPolicy::getPolicyId)
+                && hasUniqueIds(receipts, Receipt::getReceiptNumber)
+                && hasUniqueIds(customers, Customer::getCustomerId)
+                && hasUniqueIds(loyaltyAccounts, LoyaltyAccount::getCustomerId)
+                && hasUniqueIds(loyaltyMovements, LoyaltyMovement::getMovementId);
+    }
+
+    private static <T, ID> boolean hasUniqueIds(List<T> records, Function<T, ID> getId) {
+        Set<ID> seen = new HashSet<>();
+        for (T record : records) {
+            if (!seen.add(getId.apply(record))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static <T, ID> Set<ID> collectIds(List<T> records, Function<T, ID> getId) {
+        Set<ID> ids = new HashSet<>();
+        for (T record : records) {
+            ids.add(getId.apply(record));
+        }
+        return ids;
+    }
+
+    private boolean hasValidInventory() {
+        Set<String> categoryIds = collectIds(categories, Category::getCategoryId);
+        Map<String, MeasurementUnit> units = new HashMap<>();
+        for (StockItem stock : stockItems) {
+            if (stock.getReorderLevel().signum() < 0
+                    || stock.getReorderLevel().compareTo(stock.getTargetLevel()) > 0) return false;
+            units.put(stock.getStockId(), stock.getBaseUnit());
+        }
+        Set<String> stockIds = units.keySet();
+        Set<String> recipeIds = collectIds(recipes, Recipe::getRecipeId);
+
+        for (Product product : products) {
+            if (!categoryIds.contains(product.getCategoryId())) return false;
+            if (product.getStockId() != null && !stockIds.contains(product.getStockId())) return false;
+            if (product instanceof MenuItem menu && !hasValidMenuLinks(menu, recipeIds, units)) {
+                return false;
+            }
+        }
+        for (Recipe recipe : recipes) {
+            if (!hasValidIngredients(recipe, units)) return false;
+        }
+        return hasBalancedBatches(units);
+    }
+
+    private boolean hasBalancedBatches(Map<String, MeasurementUnit> units) {
+        Map<String, StockBatch> byId = new HashMap<>();
+        for (StockBatch batch : batches) {
+            MeasurementUnit unit = units.get(batch.getStockId());
+            BigDecimal initial = batch.getInitialQuantity();
+            BigDecimal remaining = batch.getRemainingQuantity();
+            if (unit == null || initial.signum() <= 0 || remaining.signum() < 0
+                    || remaining.compareTo(initial) > 0 || batch.getUnitCost().signum() < 0
+                    || !fitsUnit(initial, unit) || !fitsUnit(remaining, unit)) return false;
+            byId.put(batch.getBatchId(), batch);
+        }
+        Map<String, BigDecimal> totals = new HashMap<>();
+        Set<String> batchesWithLedger = new HashSet<>();
+        for (StockMovement movement : stockMovements) {
+            StockBatch batch = byId.get(movement.getBatchId());
+            BigDecimal change = movement.getQuantityChange();
+            if (batch == null || !fitsUnit(change, units.get(batch.getStockId()))) return false;
+            boolean validSign = switch (movement.getType()) {
+                case PURCHASE, RETURN -> change.signum() > 0;
+                case SALE, WASTE -> change.signum() < 0;
+                case ADJUSTMENT -> change.signum() != 0;
+            };
+            if (!validSign) return false;
+            if (movement.getType() != MovementType.SALE) batchesWithLedger.add(batch.getBatchId());
+            totals.merge(batch.getBatchId(), change, BigDecimal::add);
+        }
+        for (StockBatch batch : batches) {
+            // InventoryManager loads existing lots without posting an opening movement.
+            // For its sale-only history, deductions start from the batch's initial quantity.
+            BigDecimal expected = totals.getOrDefault(batch.getBatchId(), BigDecimal.ZERO);
+            if (!batchesWithLedger.contains(batch.getBatchId())) expected = batch.getInitialQuantity().add(expected);
+            if (expected.compareTo(batch.getRemainingQuantity()) != 0) return false;
+        }
+        return true;
+    }
+
+    private static boolean fitsUnit(BigDecimal quantity, MeasurementUnit unit) {
+        return unit != MeasurementUnit.PIECE || quantity.stripTrailingZeros().scale() <= 0;
+    }
+
+    private static boolean hasValidIngredients(Recipe recipe, Map<String, MeasurementUnit> units) {
+        for (var ingredient : recipe.getIngredients()) {
+            MeasurementUnit unit = units.get(ingredient.getStockId());
+            BigDecimal required = ingredient.getRequiredQuantity();
+            if (unit == null || required.signum() <= 0 || !fitsUnit(required, unit)) return false;
+        }
+        return true;
+    }
+
+    private static boolean hasValidMenuLinks(MenuItem menu, Set<String> recipeIds, Map<String, MeasurementUnit> units) {
+        for (var variant : menu.getAvailableVariants()) {
+            Recipe copy = variant.getRecipe();
+            if (!recipeIds.contains(copy.getRecipeId()) || !hasValidIngredients(copy, units)) return false;
+        }
+        for (var group : menu.getOptionGroups()) {
+            for (var option : group.getOptions()) {
+                for (var adjustment : option.getAdjustments()) {
+                    MeasurementUnit unit = units.get(adjustment.getStockId());
+                    if (unit == null || !fitsUnit(adjustment.getQuantityDelta(), unit)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean hasValidOrderLinks() {
+        Map<String, Product> catalog = new HashMap<>();
+        for (Product product : products) catalog.put(product.getProductId(), product);
+        Set<Integer> policyIds = collectIds(discounts, DiscountPolicy::getPolicyId);
+        Set<Integer> orderIds = collectIds(orders, Order::getOrderId);
+        for (Order order : orders) {
+            int policyId = order.getDiscountPolicyId();
+            if (policyId != 0 && !policyIds.contains(policyId)) return false;
+            for (var item : order.getItems()) {
+                Product product = catalog.get(item.getProduct().getProductId());
+                if (product == null || !product.validateQuantity(item.getQuantity())) return false;
+            }
+        }
+        for (KitchenTicket ticket : kitchenTickets) {
+            if (!orderIds.contains(ticket.getOrderId())) return false;
+        }
+        return true;
+    }
+
+    private boolean hasValidTransactions() {
+        Set<Integer> customerIds = collectIds(customers, Customer::getCustomerId);
+        Set<Integer> accountIds = collectIds(loyaltyAccounts, LoyaltyAccount::getCustomerId);
+        if (!customerIds.containsAll(accountIds)) return false;
+
+        // Index sales first so returns can appear before their sale in a saved file.
+        Map<Integer, Sale> sales = new HashMap<>();
+        List<Return> refunds = new ArrayList<>();
+        for (Transaction transaction : transactions) {
+            if (transaction instanceof Sale sale) {
+                // A zero customer ID represents a guest.
+                if (sale.getCustomerId() != 0 && !customerIds.contains(sale.getCustomerId())) return false;
+                sales.put(sale.getTransactionId(), sale);
+            } else if (transaction instanceof Return refund) {
+                refunds.add(refund);
+            }
+        }
+        for (Receipt receipt : receipts) {
+            Sale sale = sales.get(receipt.getSaleId());
+            if (sale == null || receipt.getSubtotal().compareTo(sale.getGrossAmount()) != 0
+                    || receipt.getDiscount().compareTo(sale.getDiscount()) != 0
+                    || receipt.getTax().compareTo(sale.getTaxAmount()) != 0
+                    || receipt.getTotal().compareTo(sale.getTotal()) != 0) return false;
+        }
+        return SaleOrderValidator.validate(orders, sales.values(), customerIds)
+                && hasValidLoyaltyBalances(accountIds, sales, refunds)
+                && RefundValidator.validate(sales, refunds);
+    }
+
+    private boolean hasValidLoyaltyBalances(Set<Integer> accountIds, Map<Integer, Sale> sales, List<Return> refunds) {
+        Map<Integer, Integer> owners = new HashMap<>();
+        for (Sale sale : sales.values()) owners.put(sale.getTransactionId(), sale.getCustomerId());
+        for (Return refund : refunds) {
+            Sale original = sales.get(refund.getOriginalSaleId());
+            if (original == null) return false;
+            owners.put(refund.getTransactionId(), original.getCustomerId());
+        }
+        Map<Integer, Long> balances = new HashMap<>();
+        for (LoyaltyMovement movement : loyaltyMovements) {
+            int customerId = movement.getCustomerId();
+            if (!accountIds.contains(customerId) || owners.getOrDefault(movement.getTransactionId(), 0) != customerId) {
+                return false;
+            }
+            balances.merge(customerId, (long) movement.getPointsChange(), Long::sum);
+        }
+        for (LoyaltyAccount account : loyaltyAccounts) {
+            long expected = balances.getOrDefault(account.getCustomerId(), 0L);
+            if (expected < 0 || expected != account.getPointsBalance()) return false;
+        }
+        return true;
     }
 }
 

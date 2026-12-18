@@ -13,6 +13,12 @@ public class StockBatch {
     private final LocalDate receivedDate;
     private final LocalDate expiryDate;       // null only for non-perishable items
 
+    public StockBatch(StockBatch source) {
+        this(source.batchId, source.stockId, source.purchaseId, source.initialQuantity,
+                source.unitCost, source.receivedDate, source.expiryDate);
+        remainingQuantity = source.remainingQuantity;
+    }
+
     public StockBatch(String batchId, String stockId, String purchaseId,
                       BigDecimal initialQuantity, BigDecimal unitCost,
                       LocalDate receivedDate, LocalDate expiryDate) {
