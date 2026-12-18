@@ -1,10 +1,18 @@
-package missing_value;
+package missing_values;
 import java.util.Scanner;
 
 public class InputValidator {
 
     private static final Scanner input = new Scanner(System.in);
 
+public static String readLine(String prompt) {
+    System.out.print(prompt);
+    return input.nextLine();
+}
+
+public static String readAgain(InputType type) {
+    return readLine("Enter " + type + " again: ");
+}
     public static String check(InputType type, String content) {
 
         while (true) {
@@ -61,9 +69,7 @@ public class InputValidator {
 
                 System.out.println("Incorrect Syntax");
                 System.out.println(e.getMessage());
-                System.out.print("Enter " + type + " again: ");
-
-                content = input.nextLine();
+                 content = InputValidator.readAgain(type);
             }
         }
     }

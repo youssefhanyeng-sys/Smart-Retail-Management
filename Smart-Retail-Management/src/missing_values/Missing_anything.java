@@ -1,4 +1,4 @@
-package missing_value;
+package missing_values;
 
 public class Missing_anything extends Exception {
 

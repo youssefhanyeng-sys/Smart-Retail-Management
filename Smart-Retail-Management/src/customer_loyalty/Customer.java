@@ -2,8 +2,8 @@ package customer_loyalty;
 
 import java.time.LocalDate;
 import java.util.UUID;
-import missing_value.InputType;
-import missing_value.InputValidator;
+import missing_values.InputType;
+import missing_values.InputValidator;
 public final class Customer {
 
     String customerId = UUID.randomUUID().toString();
@@ -43,7 +43,20 @@ public final class Customer {
        
      }
 
-  
+      private Customer(String pickupName) {
+        this.customerId = null;
+        this.registrationDate = null;
+        this.fullName = pickupName == null || pickupName.isBlank() ? "Guest" : pickupName.strip();
+        this.active = false;
+    }
+
+      public static Customer guest(String pickupName) {
+        return new Customer(pickupName);
+    }
+    public boolean isGuest() {
+        return customerId == null;
+    }
+
 
 
 
