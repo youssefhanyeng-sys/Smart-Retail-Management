@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
-/** Version 1 table layout. The first columns of child tables are their parent keys. */
+/** Version 3 table layout. The first columns of child tables are their parent keys. */
 final class SnapshotTables {
     enum Table {
         COUNTERS("kind key value"),
@@ -39,8 +39,9 @@ final class SnapshotTables {
         RETURNS("transactionId originalSaleId approverId reason shiftId"),
         RETURN_ITEMS("transactionId originalSaleLineId returnedQuantity refundAmountBeforeTax reversedTax restock"),
         RECEIPTS("receiptNumber saleId orderNumber customerName cashierName storeName storeAddress currency issuedAt"),
-        SHIFTS("position"),
-        AUDIT_LOGS("position");
+        SHIFTS("position shiftId employeeId startTime openingCash endTime closingCash"),
+        EMPLOYEES("employeeId role fullName phone email username salary hireDate active verifier"),
+        AUDIT_LOGS("position logId employeeId action entityId timestamp");
 
         final List<String> header;
         final String file;
@@ -122,7 +123,7 @@ final class SnapshotTables {
     void write(Path directory, CsvFileHandler csv, Properties manifest) throws IOException {
         for (Table table : Table.values()) {
             Path file = directory.resolve(table.file);
-            csv.writeRows(file, data.get(table));
+            csv.writeRows(file, data.get(table), table == Table.EMPLOYEES);
             manifest.setProperty("rows." + table.file, Integer.toString(data.get(table).size() - 1));
             manifest.setProperty("sha256." + table.file, BackupManager.sha256(file));
         }
@@ -130,13 +131,26 @@ final class SnapshotTables {
 
     static SnapshotTables read(Path directory, CsvFileHandler csv, Properties manifest) throws IOException {
         SnapshotTables tables = new SnapshotTables();
+        String schema = manifest.getProperty("schemaVersion");
+        boolean legacy = "1".equals(schema);
         for (Table table : Table.values()) {
+            if (legacy && table == Table.EMPLOYEES) continue;
             var rows = csv.readRows(directory.resolve(table.file));
-            if (!rows.get(0).equals(table.header)
+            boolean positionsOnly = (legacy && table == Table.AUDIT_LOGS)
+                    || ((legacy || "2".equals(schema)) && table == Table.SHIFTS);
+            if (!rows.get(0).equals(positionsOnly ? List.of("position") : table.header)
                     || !Integer.toString(rows.size() - 1).equals(manifest.getProperty("rows." + table.file))) {
                 throw new IOException("Wrong header or row count in " + table.file);
             }
-            tables.data.put(table, rows);
+            if (positionsOnly) {
+                for (int i = 1; i < rows.size(); i++) {
+                    Object[] slot = new Object[table.header.size()];
+                    slot[0] = rows.get(i).getFirst();
+                    tables.add(table, slot);
+                }
+            } else {
+                tables.data.put(table, rows);
+            }
         }
         return tables;
     }

@@ -34,6 +34,7 @@ public class TableManagementScreen extends ManagementScreen {
     private static final int MIN_CAMERA_BUILD = 3;
 
     private final TableManager tableManager;
+    private final boolean cameraControls;
     private final JLabel count = new JLabel();
     private final JLabel feedStatus = new JLabel();
     private final DefaultTableModel model = new DefaultTableModel(new Object[]{"Table", "Camera status"}, 0) {
@@ -50,7 +51,12 @@ public class TableManagementScreen extends ManagementScreen {
     }
 
     public TableManagementScreen(TableManager tableManager) {
+        this(tableManager, true);
+    }
+
+    TableManagementScreen(TableManager tableManager, boolean cameraControls) {
         this.tableManager = tableManager;
+        this.cameraControls = cameraControls;
         setLayout(new BorderLayout(0, 12));
         setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
         setPreferredSize(new Dimension(530, 390));
@@ -65,13 +71,21 @@ public class TableManagementScreen extends ManagementScreen {
         buttonPanel.add(openCamera);
         var header = new JPanel(new BorderLayout(12, 0));
         header.add(heading, BorderLayout.CENTER);
-        header.add(buttonPanel, BorderLayout.EAST);
+        if (cameraControls) header.add(buttonPanel, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
 
         JTable table = new JTable(model);
         table.setRowHeight(28);
         table.getTableHeader().setReorderingAllowed(false);
         add(new JScrollPane(table), BorderLayout.CENTER);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) {
+                if (isShowing()) {
+                    refresh();
+                    timer.start();
+                } else timer.stop();
+            }
+        });
         refresh();
     }
 
@@ -151,19 +165,12 @@ public class TableManagementScreen extends ManagementScreen {
     }
 
     @Override
-    public void addNotify() {
-        super.addNotify();
-        refresh();
-        timer.start();
-    }
-
-    @Override
     public void removeNotify() {
         timer.stop();
         super.removeNotify();
     }
 
-    private void refresh() {
+    void refresh() {
         Availability current = tableManager.getAvailability();
         if (current.equals(displayed)) {
             return;
@@ -174,7 +181,8 @@ public class TableManagementScreen extends ManagementScreen {
                 : "Availability unknown");
         feedStatus.setText(current.live()
                 ? "Live camera status"
-                : "Open Table Camera and click Start monitoring.");
+                : cameraControls ? "Open Table Camera and click Start monitoring."
+                : "The live feed is unavailable. Please ask a staff member.");
 
         model.setRowCount(0);
         current.tables().forEach((number, status) -> model.addRow(new Object[]{

@@ -8,12 +8,17 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Base64;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 public final class Password implements Serializable {
     private static final long serialVersionUID = 1L;
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int ITERATIONS = 600_000;
+    private static final int SALT_BYTES = 16;
+    private static final int HASH_BYTES = 32;
+    private static final String PREFIX = "pbkdf2-sha256$" + ITERATIONS + "$";
     private byte[] salt;
     private byte[] hash;
 
@@ -21,12 +26,43 @@ public final class Password implements Serializable {
         changePassword(password);
     }
 
+    private Password(byte[] salt, byte[] hash) {
+        this.salt = salt;
+        this.hash = hash;
+    }
+
+    // Only the storage adapter in this package handles encoded verifiers.
+    synchronized String encode() {
+        var encoder = Base64.getEncoder();
+        return PREFIX + encoder.encodeToString(salt) + "$" + encoder.encodeToString(hash);
+    }
+
+    static Password restore(String encoded) {
+        // Never let a file select an arbitrary algorithm, work factor or key size.
+        if (encoded != null && encoded.startsWith(PREFIX) && encoded.length() == PREFIX.length() + 24 + 1 + 44) {
+            String[] parts = encoded.substring(PREFIX.length()).split("\\$", -1);
+            if (parts.length == 2) {
+                try {
+                    var decoder = Base64.getDecoder();
+                    byte[] salt = decoder.decode(parts[0]);
+                    byte[] hash = decoder.decode(parts[1]);
+                    Password restored = new Password(salt, hash);
+                    if (salt.length == SALT_BYTES && hash.length == HASH_BYTES && restored.encode().equals(encoded))
+                        return restored;
+                } catch (IllegalArgumentException invalid) {
+                    // Do not propagate the input or decoder message.
+                }
+            }
+        }
+        throw new IllegalArgumentException("Invalid stored password verifier");
+    }
+
     public synchronized void changePassword(char[] password) {
         try {
             if (password == null || password.length == 0) {
                 throw new BusinessException(BusinessCode.INVALID_INPUT);
             }
-            byte[] newSalt = new byte[16];
+            byte[] newSalt = new byte[SALT_BYTES];
             RANDOM.nextBytes(newSalt);
             byte[] newHash = hashPassword(password, newSalt);
             if (hash != null) {
@@ -62,7 +98,7 @@ public final class Password implements Serializable {
     }
 
     private byte[] hashPassword(char[] password, byte[] salt) {
-        PBEKeySpec key = new PBEKeySpec(password, salt, 600000, 256);
+        PBEKeySpec key = new PBEKeySpec(password, salt, ITERATIONS, HASH_BYTES * 8);
         try {
             SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
             return factory.generateSecret(key).getEncoded();

@@ -6,6 +6,10 @@ import java.time.*;
 
 
 public final class Barista extends Employee {
+    Barista(EmployeeRecord stored) {
+        super(stored);
+    }
+
     public Barista(String employeeId, String fullName, String phone, String email, String username,
                    BigDecimal salary, LocalDate hireDate, char[] password) {
         super(employeeId, fullName, phone, email, username, salary, hireDate, password);

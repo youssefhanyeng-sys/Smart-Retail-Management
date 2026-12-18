@@ -8,6 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.awt.Font;
+import java.awt.print.Printable;
+import javax.swing.JTextArea;
 
 public class ReceiptService {
 
@@ -102,6 +105,15 @@ public class ReceiptService {
 
         System.out.print(
                 receipt.formatReceipt());
+    }
+
+    /** Build a separate print document on the Swing event thread so navigation cannot change it. */
+    public Printable printableReceipt(Receipt receipt) {
+        validateReceipt(receipt);
+        JTextArea document = new JTextArea(receipt.formatReceipt());
+        document.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 10));
+        document.setLineWrap(true);
+        return document.getPrintable(null, null);
     }
 
     // ================= EXPORT RECEIPT =================

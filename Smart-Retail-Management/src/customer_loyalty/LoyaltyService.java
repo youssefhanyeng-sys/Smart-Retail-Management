@@ -77,9 +77,20 @@ public class LoyaltyService {
         return accounts.get(registeredId);
     }
 
-    public int calculateEarnedPoints(Sale sale) {
+    public synchronized boolean earnedOnSale(int saleId) {
+        return earningsBySaleId.containsKey(saleId);
+    }
 
-        return sale.getNetRevenue()
+    public boolean isActiveCustomer(int customerId) {
+        return customerManager.findById(customerId).getActive();
+    }
+
+    public int calculateEarnedPoints(Sale sale) {
+        return calculateEarnedPointsForSpend(sale.getNetRevenue());
+    }
+
+    public int calculateEarnedPointsForSpend(BigDecimal netSpend) {
+        return netSpend
                 .max(BigDecimal.ZERO)
                 .divideToIntegralValue(SPEND_PER_POINT)
                 .intValueExact();

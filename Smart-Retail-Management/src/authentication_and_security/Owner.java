@@ -6,6 +6,10 @@ import java.time.*;
 import java.util.Set;
 
 public final class Owner extends Employee {
+    Owner(EmployeeRecord stored) {
+        super(stored);
+    }
+
 
 
     public Owner(String employeeId, String fullName, String phone, String email, String username,

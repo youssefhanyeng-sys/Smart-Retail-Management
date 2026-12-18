@@ -20,6 +20,16 @@ public abstract class Employee {
 
     protected Employee(String employeeId, String fullName, String phone, String email,
                        String username, BigDecimal salary, LocalDate hireDate, char[] password) {
+        this(employeeId, fullName, phone, email, username, salary, hireDate, password, null);
+    }
+
+    Employee(EmployeeRecord record) {
+        this(record.id(), record.fullName(), record.phone(), record.email(), record.username(),
+                record.salary(), record.hireDate(), null, record);
+    }
+
+    private Employee(String employeeId, String fullName, String phone, String email,
+                     String username, BigDecimal salary, LocalDate hireDate, char[] password, EmployeeRecord stored) {
         try {
             this.employeeId = BusinessException.validateId(employeeId);
             this.username = normalizeUsername(username);
@@ -29,10 +39,16 @@ public abstract class Employee {
             }
             this.hireDate = hireDate;
             updateContact(fullName, phone, email);
-            this.password = new Password(password);
+            this.password = stored == null ? new Password(password) : Password.restore(stored.verifier());
+            this.active = stored == null || stored.active();
         } finally {
             Password.clear(password);
         }
+    }
+
+    final synchronized EmployeeRecord storageRecord() {
+        return new EmployeeRecord(employeeId, getRole(), fullName, phone, email, username, salary,
+                hireDate, active, password.encode());
     }
 
     static String normalizeUsername(String username) {

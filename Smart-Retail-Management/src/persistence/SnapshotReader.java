@@ -1,6 +1,7 @@
 package persistence;
 
 import Shifts.AuditLog;
+import authentication_and_security.EmployeeRecord;
 import Shifts.Shift;
 import customer_loyalty.*;
 import discount.DiscountPolicy;
@@ -35,14 +36,34 @@ final class SnapshotReader {
 
     AppState decode(long version) {
         AppState state = readCounters(version);
-        for (var ignored : tables.rows(SHIFTS)) state.addShift(new Shift());
-        for (var ignored : tables.rows(AUDIT_LOGS)) state.addAuditLog(new AuditLog());
+        for (Row r : tables.rows(EMPLOYEES)) {
+            state.addEmployee(new EmployeeRecord(r.text("employeeId"), r.text("role"), r.text("fullName"),
+                    r.text("phone"), r.text("email"), r.text("username"), r.decimal("salary"),
+                    r.date("hireDate"), r.flag("active"), r.text("verifier")).restore());
+        }
+        for (Row r : tables.rows(SHIFTS)) state.addShift(readShift(r));
+        for (Row r : tables.rows(AUDIT_LOGS)) {
+            state.addAuditLog(r.text("logId") == null ? new AuditLog() :
+                    new AuditLog(r.text("logId"), r.text("employeeId"), AuditLog.Action.valueOf(r.text("action")),
+                            r.text("entityId"), r.time("timestamp")));
+        }
         readInventory(state);
         readCatalog(state);
         readCustomers(state);
         readOrders(state);
         readTransactions(state);
         return state;
+    }
+
+    private static Shift readShift(Row row) {
+        if (row.text("shiftId") == null) return new Shift(); // Round-trip check requires an empty slot.
+        Shift shift = new Shift(row.text("shiftId"), row.text("employeeId"),
+                row.decimal("openingCash"), row.time("startTime"));
+        boolean ended = row.text("endTime") != null;
+        if (ended != (row.text("closingCash") != null))
+            throw new IllegalArgumentException("Incomplete shift closing data");
+        // Rebuild the immutable value without replaying service commands or writing audit events.
+        return ended ? shift.closeShift(row.decimal("closingCash"), row.time("endTime")) : shift;
     }
 
     private AppState readCounters(long version) {
