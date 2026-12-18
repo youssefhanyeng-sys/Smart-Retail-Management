@@ -9,6 +9,8 @@ import order.OrderItem;
 
 import product.*;
 
+import transaction.purchase.Purchase;
+import transaction.purchase.PurchaseItem;
 import transaction.sale.Sale;
 import transaction.sale.SaleItem;
 import transaction.returns.Return;
@@ -51,6 +53,9 @@ public final class InventoryManager {
     private final IdGenerator ids;
 
     private final BiPredicate<Employee, Permission> allowed;
+
+    private final List<StockMovement> ledger =
+            new ArrayList<>();
 
     private long revision;
 
@@ -967,6 +972,237 @@ public final class InventoryManager {
         );
 
         revision++;
+    }
+
+    // ================= PURCHASE RECEIVING =================
+
+    /**
+     * Receives every line of a purchase as a new lot plus a positive PURCHASE
+     * movement. All lines are validated first, so a failure changes nothing.
+     * Authorization is checked by PurchaseService (RECORD_PURCHASE).
+     */
+    public synchronized List<StockMovement> receivePurchase(
+            Purchase purchase) {
+
+        Objects.requireNonNull(purchase, "Purchase is required");
+
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        if (purchase.getReceivedDate().isAfter(now.toLocalDate())) {
+
+            throw new IllegalArgumentException(
+                    "Purchase has not arrived"
+            );
+        }
+
+        for (PurchaseItem line : purchase.getItems()) {
+
+            StockItem item = find(line.getStockId());
+
+            if (item.isPerishable()
+                    && line.getExpiryDate() == null) {
+
+                throw new IllegalArgumentException(
+                        "Expiry required for " + item.getName()
+                );
+            }
+
+            if (line.getExpiryDate() != null
+                    && line.getExpiryDate()
+                    .isBefore(purchase.getReceivedDate())) {
+
+                throw new IllegalArgumentException(
+                        "Expiry is before the received date for "
+                                + item.getName()
+                );
+            }
+        }
+
+        List<StockBatch> newBatches = new ArrayList<>();
+
+        List<StockMovement> movements = new ArrayList<>();
+
+        for (PurchaseItem line : purchase.getItems()) {
+
+            String batchId = Integer.toString(
+                    ids.nextId(IdGenerator.Category.STOCK_BATCH)
+            );
+
+            newBatches.add(
+                    new StockBatch(
+                            batchId,
+                            line.getStockId(),
+                            Integer.toString(
+                                    purchase.getTransactionId()
+                            ),
+                            line.getQuantity(),
+                            line.getUnitCost(),
+                            purchase.getReceivedDate(),
+                            line.getExpiryDate()
+                    )
+            );
+
+            movements.add(
+                    new StockMovement(
+                            Integer.toString(
+                                    ids.nextId(
+                                            IdGenerator.Category.STOCK_MOVEMENT
+                                    )
+                            ),
+                            batchId,
+                            Integer.toString(
+                                    purchase.getTransactionId()
+                            ),
+                            null,
+                            Integer.toString(
+                                    purchase.getEmployeeId()
+                            ),
+                            MovementType.PURCHASE,
+                            line.getQuantity(),
+                            line.getUnitCost(),
+                            now,
+                            "Purchase " + purchase.getInvoiceNumber()
+                    )
+            );
+        }
+
+        for (StockBatch batch : newBatches) {
+
+            batches.put(batch.getBatchId(), batch);
+        }
+
+        ledger.addAll(movements);
+
+        revision++;
+
+        return List.copyOf(movements);
+    }
+
+    // ================= WASTE / CORRECTION =================
+
+    /**
+     * Records waste, damage, expiry disposal or an authorized correction
+     * against one lot. Stock can never go below zero or above the lot's
+     * initial quantity. Expired lots may be written off.
+     */
+    public synchronized StockAdjustment recordAdjustment(
+            Employee actor,
+            String stockId,
+            String batchId,
+            BigDecimal quantityChange,
+            String reason,
+            MovementType type) {
+
+        requireManager(actor);
+
+        int employeeId = Integer.parseInt(
+                actor.getEmployeeId()
+        );
+
+        find(stockId);
+
+        StockBatch batch = batches.get(batchId);
+
+        if (batch == null || !batch.getStockId().equals(stockId)) {
+
+            throw new IllegalArgumentException(
+                    "Unknown lot for this stock item: " + batchId
+            );
+        }
+
+        if (reason == null || reason.isBlank()) {
+
+            throw new IllegalArgumentException(
+                    "A reason is required"
+            );
+        }
+
+        if (quantityChange == null
+                || quantityChange.signum() == 0) {
+
+            throw new IllegalArgumentException(
+                    "Quantity change must be non-zero"
+            );
+        }
+
+        if (type != MovementType.WASTE
+                && type != MovementType.ADJUSTMENT) {
+
+            throw new IllegalArgumentException(
+                    "Type must be WASTE or ADJUSTMENT"
+            );
+        }
+
+        if (type == MovementType.WASTE
+                && quantityChange.signum() > 0) {
+
+            throw new IllegalArgumentException(
+                    "Waste must reduce stock"
+            );
+        }
+
+        if (quantityChange.signum() < 0) {
+
+            batch.deduct(quantityChange.negate());
+
+        } else if (batch.canRestore(quantityChange)) {
+
+            batch.restore(quantityChange);
+
+        } else {
+
+            throw new IllegalArgumentException(
+                    "Correction would exceed the lot's initial quantity"
+            );
+        }
+
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        int transactionId = ids.nextId(
+                IdGenerator.Category.TRANSACTION
+        );
+
+        BigDecimal cost = quantityChange.abs()
+                .multiply(batch.getUnitCost());
+
+        ledger.add(
+                new StockMovement(
+                        Integer.toString(
+                                ids.nextId(
+                                        IdGenerator.Category.STOCK_MOVEMENT
+                                )
+                        ),
+                        batchId,
+                        Integer.toString(transactionId),
+                        null,
+                        actor.getEmployeeId(),
+                        type,
+                        quantityChange,
+                        batch.getUnitCost(),
+                        now,
+                        reason.trim()
+                )
+        );
+
+        revision++;
+
+        return new StockAdjustment(
+                transactionId,
+                employeeId,
+                now,
+                stockId,
+                batchId,
+                quantityChange,
+                reason,
+                type,
+                cost
+        );
+    }
+
+    /** Purchase, waste and correction movements recorded here (read-only copy). */
+    public synchronized List<StockMovement> getLedger() {
+
+        return List.copyOf(ledger);
     }
 
     // ================= REORDER QUANTITY =================
