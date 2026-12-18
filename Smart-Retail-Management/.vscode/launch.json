@@ -3,6 +3,27 @@
   "configurations": [
     {
       "type": "java",
+      "name": "ReturnServiceTest",
+      "request": "launch",
+      "mainClass": "pos_tests.ReturnServiceTest",
+      "projectName": "Smart-Retail-Management_ac777cb"
+    },
+    {
+      "type": "java",
+      "name": "ReceiptTest",
+      "request": "launch",
+      "mainClass": "pos_tests.ReceiptTest",
+      "projectName": "Smart-Retail-Management_ac777cb"
+    },
+    {
+      "type": "java",
+      "name": "TransactionTest",
+      "request": "launch",
+      "mainClass": "pos_tests.TransactionTest",
+      "projectName": "Smart-Retail-Management_ac777cb"
+    },
+    {
+      "type": "java",
       "name": "Run Table Availability",
       "request": "launch",
       "mainClass": "ui.gui.TableManagementScreen",

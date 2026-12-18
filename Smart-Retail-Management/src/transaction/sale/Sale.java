@@ -1,3 +1,4 @@
+
 package transaction.sale;
 
 import transaction.Transaction;
@@ -14,9 +15,9 @@ import java.util.Set;
 
 public final class Sale extends Transaction {
 
-    private final String orderId;
-    private final String customerId;
-    private final String shiftId;
+    private final int orderId;
+    private final int customerId;
+    private final int shiftId;
     private final List<SaleItem> items;
 
     private final BigDecimal grossAmount;
@@ -26,20 +27,29 @@ public final class Sale extends Transaction {
 
     private final PaymentResult payment;
 
-    public Sale(String transactionId,
-                String employeeId,
-                LocalDateTime timestamp,
-                String notes,
-                String orderId,
-                String customerId,
-                String shiftId,
-                List<SaleItem> items,
-                PaymentResult payment) {
+    public Sale(
+            int transactionId,
+            int employeeId,
+            LocalDateTime timestamp,
+            int orderId,
+            int customerId,
+            int shiftId,
+            List<SaleItem> items,
+            PaymentResult payment
+    ) {
 
-        super(transactionId, employeeId, timestamp, notes);
+        super(transactionId, employeeId, timestamp);
 
-        if (orderId == null || orderId.isBlank()) {
+        if (orderId <= 0) {
             throw new IllegalArgumentException("Invalid order ID");
+        }
+
+        if (customerId < 0) {
+            throw new IllegalArgumentException("Invalid customer ID");
+        }
+
+        if (shiftId < 0) {
+            throw new IllegalArgumentException("Invalid shift ID");
         }
 
         if (items == null || items.isEmpty()) {
@@ -60,7 +70,7 @@ public final class Sale extends Transaction {
 
         List<SaleItem> originalItems = List.copyOf(items);
 
-        Set<String> lineIds = new HashSet<>();
+        Set<Integer> lineIds = new HashSet<>();
 
         BigDecimal exactTax = BigDecimal.ZERO;
 
@@ -210,15 +220,15 @@ public final class Sale extends Transaction {
         return "SALE";
     }
 
-    public String getOrderId() {
+    public int getOrderId() {
         return orderId;
     }
 
-    public String getCustomerId() {
+    public int getCustomerId() {
         return customerId;
     }
 
-    public String getShiftId() {
+    public int getShiftId() {
         return shiftId;
     }
 

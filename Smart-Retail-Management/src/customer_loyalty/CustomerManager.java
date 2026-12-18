@@ -1,4 +1,3 @@
-
 package customer_loyalty;
 
 import java.time.LocalDate;
@@ -7,21 +6,31 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Objects;
 
 import missing_values.CustomerDuplicateChecker;
 import missing_values.InputType;
 import missing_values.InputValidator;
+import util.IdGenerator;
+import util.IdGenerator.Category;
 
 public class CustomerManager {
 
-    private final Map<String, Customer> customers = new HashMap<>();
+    private final Map<Integer, Customer> customers = new HashMap<>();
+    private final IdGenerator idGenerator;
+
+    public CustomerManager(IdGenerator idGenerator) {
+        this.idGenerator = Objects.requireNonNull(
+                idGenerator, "ID Generator is required"
+        );
+    }
 
     public synchronized Customer registerCustomer(
             String fullName, String phone, String email) {
 
         String validName = InputValidator.check(
-                InputType.NAME, fullName).strip();
+                InputType.NAME, fullName
+        ).strip();
 
         String validPhone = CustomerDuplicateChecker.check(
                 InputType.PHONE, phone, customers.values(), null
@@ -31,33 +40,31 @@ public class CustomerManager {
                 InputType.EMAIL, email, customers.values(), null
         );
 
-        String customerId = UUID.randomUUID().toString();
-
-        while (customers.containsKey(customerId)) {
-            customerId = UUID.randomUUID().toString();
-        }
+        int customerId = idGenerator.nextId(Category.CUSTOMER);
 
         Customer registered = new Customer(
-                customerId, validName, validPhone,
-                validEmail, LocalDate.now(), true
+                customerId,
+                validName,
+                validPhone,
+                validEmail,
+                LocalDate.now(),
+                true
         );
 
         customers.put(customerId, registered);
-
         return registered;
     }
 
-    public synchronized Customer findById(String customerId) {
+    public synchronized Customer findById(int customerId) {
+        if (customerId <= 0) {
+            throw new IllegalArgumentException("Invalid Customer ID");
+        }
 
-        String id = InputValidator.check(
-                InputType.CUSTOMER_ID, customerId
-        );
-
-        Customer found = customers.get(id);
+        Customer found = customers.get(customerId);
 
         if (found == null) {
             throw new IllegalArgumentException(
-                    "No customer found with ID " + id
+                    "No customer found with ID " + customerId
             );
         }
 
@@ -65,7 +72,6 @@ public class CustomerManager {
     }
 
     public synchronized List<Customer> searchCustomers(String name) {
-
         String query = InputValidator.check(
                 InputType.NAME, name
         ).strip().toLowerCase(Locale.ROOT);
@@ -73,9 +79,7 @@ public class CustomerManager {
         List<Customer> matches = new ArrayList<>();
 
         for (Customer customer : customers.values()) {
-
-            String fullName = customer.getFullName()
-                    .toLowerCase(Locale.ROOT);
+            String fullName = customer.getFullName().toLowerCase(Locale.ROOT);
 
             if (fullName.contains(query)) {
                 matches.add(customer);
@@ -86,14 +90,10 @@ public class CustomerManager {
     }
 
     public synchronized Customer findByPhone(String phone) {
-
         String query = InputValidator.check(InputType.PHONE, phone);
 
         for (Customer customer : customers.values()) {
-
-            if (customer.getActive()
-                    && query.equals(customer.getPhone())) {
-
+            if (customer.getActive() && query.equals(customer.getPhone())) {
                 return customer;
             }
         }
@@ -102,12 +102,10 @@ public class CustomerManager {
     }
 
     public synchronized void updateCustomer(
-            String customerId, String fullName,
-            String phone, String email) {
+            int customerId, String fullName, String phone, String email) {
 
         Customer customer = findById(customerId);
-
-        String id = customer.getCustomerId();
+        int id = customer.getCustomerId();
 
         String validName = InputValidator.check(
                 InputType.NAME, fullName
