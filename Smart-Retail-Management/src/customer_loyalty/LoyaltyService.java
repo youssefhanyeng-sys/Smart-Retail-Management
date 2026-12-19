@@ -70,6 +70,20 @@ public class LoyaltyService {
         return netSpend.max(BigDecimal.ZERO).divideToIntegralValue(SPEND_PER_POINT).intValueExact();
     }
 
+    /**
+     * Takes the points a customer spent on this sale off their balance. Points spent are
+     * not given back by a refund: the refund returns the money actually paid.
+     */
+    public synchronized void spendPoints(Sale sale, int points) {
+        if (points <= 0) return;
+        int customerId = sale.getCustomerId();
+        LoyaltyAccount account = customerId <= 0 ? null : account(customerId);
+        if (account == null) throw new IllegalStateException("Only loyalty members can spend points");
+        account.redeemPoints(points);
+        state.addLoyaltyMovement(new LoyaltyMovement(idGenerator.nextId(Category.LOYALTY_MOVEMENT),
+                customerId, sale.getTransactionId(), -points, "Points spent on sale", LocalDateTime.now(clock)));
+    }
+
     /** Awards points once per sale to an enrolled, active customer. Guests earn nothing. */
     public synchronized void awardPoints(Sale sale) {
         int saleId = sale.getTransactionId();

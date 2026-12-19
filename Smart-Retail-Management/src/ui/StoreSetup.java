@@ -152,6 +152,13 @@ public final class StoreSetup {
             CoffeeShop shop = new CoffeeShop();
             shop.setSettings(settings);
             candidate.setCoffeeShop(shop);
+            // Loyalty points are worth money at the till: 1 point per 10 spent, 0.50 per point
+            // spent back (5% back). Owners change the value in the back office.
+            java.time.LocalDate today = java.time.LocalDate.now();
+            candidate.addDiscount(new discount.DiscountPolicy(
+                    candidate.nextId(util.IdGenerator.Category.DISCOUNT_POLICY), "Loyalty points",
+                    discount.DiscountType.LOYALTY_REWARD, store.BackOffice.DEFAULT_POINT_VALUE, BigDecimal.ZERO,
+                    today, today.plusYears(10), false, settings.isLoyaltyEnabled()));
             return null;
         });
         firstRun = false;
