@@ -109,7 +109,7 @@ public final class MainFrame extends JFrame {
         body.add(status, BorderLayout.SOUTH);
         root.add(body, BorderLayout.CENTER);
 
-        JPanel rail = new JPanel(new BorderLayout(0, 30));
+        JPanel rail = new JPanel(new BorderLayout(0, 18));
         rail.setBackground(INK);
         rail.setBorder(new EmptyBorder(28, 18, 20, 18));
         rail.add(label("Smart Coffee", 21, ACCENT), BorderLayout.NORTH);
@@ -119,7 +119,14 @@ public final class MainFrame extends JFrame {
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
         top.add(actions, BorderLayout.NORTH);
-        rail.add(top, BorderLayout.CENTER);
+        // An owner sees every link; on a short window the list scrolls instead of hiding links.
+        JScrollPane links = new JScrollPane(top, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        links.setBorder(null);
+        links.setOpaque(false);
+        links.getViewport().setOpaque(false);
+        links.getVerticalScrollBar().setUnitIncrement(16);
+        rail.add(links, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new GridLayout(0, 1, 0, 9));
         bottom.setOpaque(false);
         signOut.setVisible(false);
@@ -155,6 +162,15 @@ public final class MainFrame extends JFrame {
             login.clearFields();
             firstOwner.setVisible(!live.hasStaff());
         });
+        TodayScreen today = new TodayScreen(live, staff::get, controller);
+        register(actions, Screen.TODAY, "Today", today, () -> {
+            today.report(" ", false);
+            try {
+                today.refresh();
+            } catch (RuntimeException failure) {
+                today.report(LivePOSScreen.message(failure), true);
+            }
+        });
         till = new LivePOSScreen(live, staff::get, controller);
         register(actions, Screen.POS, "Till", till, till::refresh);
         KitchenScreen kitchen = new KitchenScreen(new KitchenScreen.Board() {
@@ -177,7 +193,9 @@ public final class MainFrame extends JFrame {
         registerManagement(actions, Screen.PRODUCTS, "Menu setup",
                 new ProductManagementScreen(office, staff::get, () -> settings.getCurrency()));
         registerManagement(actions, Screen.INVENTORY, "Stock", new InventoryManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.SUPPLIERS, "Suppliers", new SupplierManagementScreen(office, staff::get));
         registerManagement(actions, Screen.EMPLOYEES, "Staff", new EmployeeManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.SHIFTS, "Staff shifts", new ShiftManagementScreen(live.accounts(), staff::get));
         registerManagement(actions, Screen.REPORTS, "Reports", new ReportsScreen(live.accounts(), staff::get));
         registerManagement(actions, Screen.SETTINGS, "Shop details",
                 new SettingsScreen(office, staff::get, () -> settings));
@@ -247,7 +265,7 @@ public final class MainFrame extends JFrame {
         slot.gridy = GridBagConstraints.RELATIVE;
         slot.weightx = 1;
         slot.fill = GridBagConstraints.HORIZONTAL;
-        slot.insets = new Insets(0, 0, 8, 0);
+        slot.insets = new Insets(0, 0, 6, 0);
         actions.add(link, slot);
         controller.register(screen, () -> {
             cancelLoad();
@@ -388,7 +406,7 @@ public final class MainFrame extends JFrame {
         button.setBackground(PAPER);
         button.setForeground(INK);
         button.setFont(button.getFont().deriveFont(Font.BOLD, 14f));
-        button.setBorder(new EmptyBorder(9, 15, 9, 15));
+        button.setBorder(new EmptyBorder(8, 15, 8, 15));
         button.addActionListener(event -> action.run());
         return button;
     }
