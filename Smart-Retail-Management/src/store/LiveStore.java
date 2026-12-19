@@ -85,6 +85,11 @@ public final class LiveStore {
         this.clock = Objects.requireNonNull(clock);
     }
 
+    /** Reports, expenses and cash shifts. */
+    public Accounts accounts() {
+        return new Accounts(state, clock);
+    }
+
     /** Staff, menu, stock and shop details for owners and managers. */
     public BackOffice backOffice() {
         return new BackOffice(state, clock);

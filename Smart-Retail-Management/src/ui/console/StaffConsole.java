@@ -2,6 +2,7 @@ package ui.console;
 
 import business_errors.BusinessException;
 import dining_table_session.TableManager;
+import expense_transaction_queries.Expense;
 import kitchen.KitchenService.PreparationTicket;
 import missing_values.InputValidator;
 import order.Order;
@@ -17,6 +18,7 @@ import product.MenuItem;
 import product.OptionGroup;
 import product.Product;
 import receipt.Receipt;
+import store.Accounts;
 import store.Cart;
 import store.LiveStore;
 import store.StaffSession;
@@ -25,6 +27,7 @@ import ui.StoreSetup;
 import java.io.Console;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.*;
 
 import static authentication_and_security.Permission.*;
@@ -117,6 +120,7 @@ public final class StaffConsole {
         boolean staff = session.allows(MANAGE_EMPLOYEES);
         boolean catalog = session.allows(MANAGE_PRODUCTS) || session.allows(MANAGE_INVENTORY);
         boolean business = session.allows(MANAGE_BUSINESS);
+        boolean money = session.allows(VIEW_REPORTS) || session.allows(MANAGE_EXPENSES);
         BackOfficeConsole office = new BackOfficeConsole(store.backOffice(), currency);
         StringBuilder options = new StringBuilder();
         if (sells) options.append("1 New sale | 2 Receipts | ");
@@ -125,6 +129,8 @@ public final class StaffConsole {
         if (staff) options.append("5 Staff | ");
         if (catalog) options.append("6 Menu and stock | ");
         if (business) options.append("7 Shop details | ");
+        if (money) options.append("8 Reports and expenses | ");
+        if (sells) options.append("9 My shift | ");
         options.append("0 Sign out > ");
         while (true) {
             String choice = read(options.toString());
@@ -137,6 +143,8 @@ public final class StaffConsole {
                     case "5" -> { if (staff) office.staff(session); else unavailable(); }
                     case "6" -> { if (catalog) office.catalog(session); else unavailable(); }
                     case "7" -> { if (business) office.shopDetails(session); else unavailable(); }
+                    case "8" -> { if (money) accounts(session); else unavailable(); }
+                    case "9" -> { if (sells) shift(session); else unavailable(); }
                     case "0" -> { return; }
                     default -> unavailable();
                 }
@@ -148,6 +156,102 @@ public final class StaffConsole {
             } catch (IOException failure) {
                 System.out.println("Could not save. Check the data folder. Nothing was changed.");
             }
+        }
+    }
+
+    // ================= REPORTS, EXPENSES AND SHIFTS =================
+
+    private void accounts(StaffSession session) throws IOException {
+        Accounts accounts = store.accounts();
+        while (true) {
+            String choice = read("1 Profit and loss | 2 Record expense | 3 List expenses | 4 Shifts | 0 Back > ");
+            try {
+                switch (choice) {
+                    case "1" -> {
+                        LocalDate from = date("From (YYYY-MM-DD, blank for today): ");
+                        LocalDate to = date("To (YYYY-MM-DD, blank for today): ");
+                        System.out.print(accounts.report(session, from, to).format(currency));
+                    }
+                    case "2" -> {
+                        Expense.Category[] categories = Expense.Category.values();
+                        for (int i = 0; i < categories.length; i++)
+                            System.out.println((i + 1) + ". " + categories[i]);
+                        int picked = number("Category number: ");
+                        if (picked < 1 || picked > categories.length) throw new IllegalArgumentException("No such category.");
+                        String description = read("Description: ");
+                        BigDecimal amount = amount("Amount: ");
+                        LocalDate day = date("Date (YYYY-MM-DD, blank for today): ");
+                        var saved = accounts.recordExpense(session, categories[picked - 1], description, amount, day,
+                                read("Payment reference (optional): "));
+                        System.out.println("Expense " + saved.id() + " saved: " + money(saved.amount()) + ".");
+                    }
+                    case "3" -> {
+                        LocalDate from = date("From (YYYY-MM-DD, blank for today): ");
+                        LocalDate to = date("To (YYYY-MM-DD, blank for today): ");
+                        var list = accounts.expenses(session, from, to);
+                        if (list.isEmpty()) System.out.println("No expenses in those dates.");
+                        list.forEach(e -> System.out.println(e.date() + " | " + e.category() + " | " + e.description()
+                                + " | " + money(e.amount())));
+                    }
+                    case "4" -> {
+                        var shifts = accounts.shifts(session);
+                        if (shifts.isEmpty()) System.out.println("No shifts yet.");
+                        shifts.forEach(s -> System.out.println("Shift " + s.id() + " | " + s.employeeName() + " | "
+                                + s.opened().toLocalDate() + " " + s.opened().toLocalTime().withNano(0)
+                                + (s.open() ? " | open | expected " + money(s.expectedCash())
+                                : " | counted " + money(s.countedCash()) + " | difference " + money(s.difference()))));
+                    }
+                    case "0" -> { return; }
+                    default -> unavailable();
+                }
+            } catch (NumberFormatException invalid) {
+                System.out.println("Enter a whole number.");
+            } catch (BusinessException | IllegalArgumentException | IllegalStateException
+                     | SecurityException | ArithmeticException refused) {
+                System.out.println(refused.getMessage());
+            }
+        }
+    }
+
+    private void shift(StaffSession session) throws IOException {
+        Accounts accounts = store.accounts();
+        var current = accounts.currentShift(session);
+        if (current == null) {
+            System.out.println("No open shift.");
+            if (!yes("Open a shift now? (y/n): ")) return;
+            BigDecimal cash = amount("Cash in the drawer to start: ");
+            var opened = accounts.openShift(session, secret("Confirm your password: "), cash);
+            System.out.println("Shift " + opened.id() + " opened with " + money(opened.openingCash()) + ".");
+            return;
+        }
+        System.out.println("Shift " + current.id() + " open since " + current.opened().toLocalTime().withNano(0)
+                + " | float " + money(current.openingCash()) + " | expected in drawer " + money(current.expectedCash()));
+        if (!yes("Close the shift now? (y/n): ")) return;
+        BigDecimal counted = amount("Cash counted in the drawer: ");
+        var closed = accounts.closeShift(session, secret("Confirm your password: "), counted);
+        int sign = closed.difference().signum();
+        System.out.println("Shift " + closed.id() + " closed. Expected " + money(closed.expectedCash()) + ", counted "
+                + money(closed.countedCash()) + (sign == 0 ? ". The drawer balances."
+                : sign < 0 ? ". Short by " + money(closed.difference().negate()) + "."
+                : ". Over by " + money(closed.difference()) + "."));
+    }
+
+    private static LocalDate date(String prompt) {
+        String typed = read(prompt);
+        if (typed.isEmpty()) return LocalDate.now();
+        try {
+            return LocalDate.parse(typed);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            throw new IllegalArgumentException("Use YYYY-MM-DD, for example 2026-12-31.");
+        }
+    }
+
+    private static BigDecimal amount(String prompt) {
+        String typed = read(prompt);
+        try {
+            return new BigDecimal(typed);
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("\"" + typed + "\" is not an amount.");
         }
     }
 
