@@ -24,8 +24,8 @@ public class AppStartupTest {
             run(root, setup + "n\n", 0, "First run");
             run(root, "y\nEGP\n", 0, "cancelled");
             run(root, setup.replace("08:00", "26:00") + "n\n", 0, "24-hour");
-            run(root, "1\nGuest\n1\n60\n2\n01000000000\n1\n60\n0\n", 0,
-                    "Receipt: 2", "--demo");
+            run(root, "0\n", 0, "Sample sign-ins", "--demo");
+            if (!Files.exists(root.resolve("demo-data"))) throw new AssertionError("Demo data not created");
             if (Files.exists(data)) throw new AssertionError("Unexpected data before setup");
             run(root, setup + "y\n", 0, "settings saved");
             run(root, "", 0, "Store loaded", "--console", "--data-dir", data.toString());

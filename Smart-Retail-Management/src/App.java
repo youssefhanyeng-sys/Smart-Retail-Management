@@ -1,14 +1,10 @@
 import authentication_and_security.StaffPasswordRecovery;
-import customer_loyalty.CustomerManager;
-import customer_loyalty.LoyaltyService;
 import persistence.FileDataStore;
 import persistence.StateCoordinator;
 import ui.StoreSetup;
 import ui.console.ConsoleUI;
-import ui.console.DemoShop;
 import ui.gui.MainFrame;
 import ui.gui.StaffRecoveryDialog;
-import util.IdGenerator;
 
 import javax.swing.SwingUtilities;
 import java.awt.GraphicsEnvironment;
@@ -19,18 +15,29 @@ import java.nio.file.Path;
 public class App {
     public static void main(String[] args) {
         try {
-            boolean guiDemo = args.length == 2 && args[0].equals("--gui") && args[1].equals("--demo");
-            if (guiDemo || (args.length == 1 && args[0].equals("--demo"))) {
-                if (guiDemo && GraphicsEnvironment.isHeadless())
+            // --demo runs the real store on its own folder, filled with sample data on first use,
+            // so trying the app never touches the shop's real records.
+            boolean demo = args.length == 2 && args[1].equals("--demo")
+                    || args.length == 1 && args[0].equals("--demo");
+            if (demo) {
+                boolean gui = args[0].equals("--gui");
+                if (args.length == 2 && !gui && !args[0].equals("--console"))
+                    throw new IllegalArgumentException("Usage: App [--console | --gui] --demo");
+                if (gui && GraphicsEnvironment.isHeadless())
                     throw new IllegalArgumentException("No display available. Use --demo.");
-                runDemo(guiDemo);
+                Path directory = Path.of("demo-data");
+                if (store.SampleData.seedIfEmpty(directory)) {
+                    System.out.println("Sample shop created in " + directory.toAbsolutePath().normalize());
+                }
+                System.out.println(store.SampleData.SIGN_IN_HELP);
+                loadApplication(directory, gui);
                 return;
             }
             String mode = args.length == 0 ? "--console" : args[0];
             if ((!mode.equals("--console") && !mode.equals("--gui") && !mode.equals("--staff-recovery"))
                     || (args.length > 1 && (args.length != 3 || !args[1].equals("--data-dir")
                     || args[2].isBlank()))) {
-                throw new IllegalArgumentException("Usage: App [--console | --gui | --staff-recovery] [--data-dir PATH] or App [--gui] --demo");
+                throw new IllegalArgumentException("Usage: App [--console | --gui | --staff-recovery] [--data-dir PATH] or App [--console | --gui] --demo");
             }
             if (mode.equals("--gui") && GraphicsEnvironment.isHeadless()) {
                 throw new IllegalArgumentException("No display available. Use --console.");
@@ -68,18 +75,5 @@ public class App {
         } else {
             ConsoleUI.start(setup);
         }
-    }
-
-    private static void runDemo(boolean gui) {
-        IdGenerator ids = new IdGenerator();
-        CustomerManager customers = new CustomerManager(ids);
-        var sample = customers.registerCustomer("Sample Customer", "01000000000", "sample@example.com");
-        LoyaltyService loyalty = new LoyaltyService(customers, ids);
-        loyalty.enrollCustomer(sample.getCustomerId());
-        System.out.println("In-memory demo only. Sample phone: " + sample.getPhone());
-        if (gui) {
-            DemoShop shop = new DemoShop(ids, loyalty);
-            SwingUtilities.invokeLater(() -> MainFrame.training(shop, customers, loyalty).setVisible(true));
-        } else new ConsoleUI(customers, loyalty, ids).run();
     }
 }

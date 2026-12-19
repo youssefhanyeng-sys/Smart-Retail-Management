@@ -40,6 +40,16 @@ public class ReturnService {
         void restoreInventory(
                 Sale sale,
                 Return transaction);
+
+        /** An owner may approve their own refund; everyone else needs a second person. */
+        default boolean mayApproveOwnRefund(Employee approver) {
+            return false;
+        }
+
+        /** The time stamped on new returns. */
+        default LocalDateTime now() {
+            return LocalDateTime.now();
+        }
     }
 
     // ================= ATTRIBUTES =================
@@ -79,6 +89,27 @@ public class ReturnService {
         this.context = Objects.requireNonNull(context);
 
         this.ids = Objects.requireNonNull(ids);
+    }
+
+    // ================= SAVED HISTORY =================
+
+    /**
+     * Loads refunds that were already saved, so limits on quantities and amounts
+     * hold across restarts. Call once, before processing new returns.
+     */
+    public synchronized void loadHistory(
+            Collection<Return> savedReturns) {
+
+        if (!returnHistory.isEmpty()) {
+            throw new IllegalStateException(
+                    "Return history is already loaded");
+        }
+        for (Return saved : savedReturns) {
+            returnHistory.computeIfAbsent(
+                    saved.getOriginalSaleId(),
+                    key -> new ArrayList<>()
+            ).add(saved);
+        }
     }
 
     // ================= CONFIGURATION CHECK =================
@@ -561,7 +592,8 @@ public class ReturnService {
 
         // 2. Prevent self-approval.
 
-        if (actorId == approverId) {
+        if (actorId == approverId
+                && !context.mayApproveOwnRefund(approver)) {
 
             throw new SecurityException(
                     "Refund requires a separate approver");
@@ -687,7 +719,7 @@ public class ReturnService {
         Return transaction = new Return(
                 transactionId,
                 actorId,
-                LocalDateTime.now(),
+                context.now(),
                 sale.getTransactionId(),
                 approverId,
                 request.getReason(),

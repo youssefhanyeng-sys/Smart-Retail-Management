@@ -49,8 +49,9 @@ public class PurchaseInventoryTest {
     public static void main(String[] args) {
         IdGenerator ids = new IdGenerator();
         InventoryManager stock = new InventoryManager(CLOCK, ids, (a, p) -> a == manager);
-        SupplierManager suppliers = new SupplierManager((a, p) -> a == manager);
-        PurchaseService purchasing = new PurchaseService(CLOCK, ids, (a, p) -> a == manager, stock, suppliers);
+        persistence.AppState shop = new persistence.AppState();
+        SupplierManager suppliers = new SupplierManager(shop, (a, p) -> a == manager);
+        PurchaseService purchasing = new PurchaseService(shop, CLOCK, ids, (a, p) -> a == manager, stock, suppliers);
 
         stock.addStockItem(manager, new StockItem("BEANS", "Beans", MeasurementUnit.GRAM, n("100"), n("1000"), true));
         stock.addStockItem(manager, new StockItem("CUP", "Cup", MeasurementUnit.PIECE, n("10"), n("200"), false));
