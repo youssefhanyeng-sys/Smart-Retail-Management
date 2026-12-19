@@ -169,7 +169,9 @@ public final class MainFrame extends JFrame {
         }, "Live queue", controller);
         register(actions, Screen.KITCHEN, "Kitchen", kitchen, kitchen::refresh);
         LiveRefundScreen refunds = new LiveRefundScreen(live, staff::get, controller);
-        register(actions, Screen.RETURNS, "Refunds", refunds, refunds::refresh);
+        register(actions, Screen.RETURNS, "Receipts", refunds, refunds::refresh);
+        LiveShiftScreen myShift = new LiveShiftScreen(live, staff::get, controller);
+        register(actions, Screen.MY_SHIFT, "My shift", myShift, myShift::refresh);
 
         BackOffice office = live.backOffice();
         registerManagement(actions, Screen.PRODUCTS, "Menu setup",
