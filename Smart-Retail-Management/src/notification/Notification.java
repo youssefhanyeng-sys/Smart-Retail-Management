@@ -1,11 +1,11 @@
-
 package notification;
 
 import java.time.LocalDateTime;
 
 public class Notification {
 
-    private String notificationId;
+    private final String notificationId;
+    private final Integer orderId;
     private String title;
     private String message;
     private NotificationType type;
@@ -19,6 +19,12 @@ public class Notification {
                         NotificationType type,
                         NotificationPriority priority,
                         LocalDateTime createdAt) {
+        this(notificationId, title, message, type, priority, createdAt, null);
+    }
+
+    Notification(String notificationId, String title, String message,
+                 NotificationType type, NotificationPriority priority,
+                 LocalDateTime createdAt, Integer orderId) {
 
         if (notificationId == null || notificationId.isBlank()) {
             throw new IllegalArgumentException("Notification ID cannot be empty");
@@ -37,6 +43,7 @@ public class Notification {
         }
 
         this.notificationId = notificationId;
+        this.orderId = orderId;
         this.title = title;
         this.message = message;
         this.type = type;
@@ -47,6 +54,10 @@ public class Notification {
 
     public String getNotificationId() {
         return notificationId;
+    }
+
+    Integer getOrderId() {
+        return orderId;
     }
 
     public String getTitle() {
