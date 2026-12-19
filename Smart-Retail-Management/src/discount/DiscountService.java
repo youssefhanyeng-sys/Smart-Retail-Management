@@ -26,7 +26,11 @@ public final class DiscountService {
     public enum Result { APPLIED, APPROVAL_REQUIRED }
 
     private record Decision(DiscountPolicy policy, BigDecimal amount, long revision,
-                            int approverId, boolean pending) {}
+                            int approverId, boolean pending, int points) {
+        Decision(DiscountPolicy policy, BigDecimal amount, long revision, int approverId, boolean pending) {
+            this(policy, amount, revision, approverId, pending, 0);
+        }
+    }
 
     private final Rules rules;
     private final Clock clock;
@@ -80,6 +84,51 @@ public final class DiscountService {
         return Result.APPLIED;
     }
 
+    /**
+     * Spends a registered customer's loyalty points as money off: each point is worth the
+     * LOYALTY_REWARD policy's value. It replaces any other discount (one discount per order),
+     * needs no manager because the customer pays with their own points, and can never take
+     * more than the subtotal. {@code balance} is the customer's current points balance.
+     */
+    public void redeemPoints(Employee actor, Order order, int policyId, int points, int balance) {
+        requireDraft(order);
+        if (actor == null || rules.authorizedId(actor, Permission.PROCESS_SALE) != order.getCashierId()) {
+            throw new SecurityException("Only the active order cashier can redeem points");
+        }
+        DiscountPolicy policy = rules.findPolicy(policyId);
+        if (policy == null || policy.getPolicyId() != policyId || policy.getType() != DiscountType.LOYALTY_REWARD
+                || !policy.isApplicable(order, LocalDate.now(clock), order.getCustomerId() > 0)) {
+            throw new IllegalArgumentException("Points cannot be used on this order");
+        }
+        if (points <= 0) throw new IllegalArgumentException("Enter how many points to use");
+        if (points > balance) throw new IllegalArgumentException("The customer has only " + balance + " points");
+        BigDecimal amount = pointsValue(policy, points);
+        BigDecimal subtotal = order.calculateSubtotal();
+        if (amount.compareTo(subtotal) > 0) {
+            int most = subtotal.divideToIntegralValue(policy.getDiscountValue()).intValue();
+            throw new IllegalArgumentException("At most " + most + " points can be used on this order");
+        }
+        order.recordValidatedDiscount(policyId, 0, amount, points);
+        decisions.put(order, new Decision(policy, amount, order.getDiscountRevision(), 0, false, points));
+    }
+
+    private static BigDecimal pointsValue(DiscountPolicy policy, int points) {
+        return policy.getDiscountValue().multiply(BigDecimal.valueOf(points));
+    }
+
+    private boolean currentRedemption(Order order, Decision decision) {
+        DiscountPolicy policy = decision.policy();
+        return decision.revision() == order.getDiscountRevision()
+                && rules.hasPermission(order.getCashierId(), Permission.PROCESS_SALE)
+                && rules.findPolicy(policy.getPolicyId()) == policy
+                && policy.isApplicable(order, LocalDate.now(clock), order.getCustomerId() > 0)
+                && order.getDiscountPolicyId() == policy.getPolicyId()
+                && order.getRedeemedPoints() == decision.points()
+                && order.getDiscountAmount().compareTo(decision.amount()) == 0
+                && pointsValue(policy, decision.points()).compareTo(decision.amount()) == 0
+                && decision.amount().compareTo(order.calculateSubtotal()) <= 0;
+    }
+
     private void record(Order order, DiscountPolicy policy, BigDecimal amount, int approverId) {
         order.recordValidatedDiscount(policy.getPolicyId(), approverId, amount, 0);
         decisions.put(order, new Decision(policy, amount, order.getDiscountRevision(), approverId, false));
@@ -120,6 +169,7 @@ public final class DiscountService {
             // An edit clears the request. The draft may then proceed at full price.
             return decision == null || decision.revision() != order.getDiscountRevision();
         }
+        if (decision != null && decision.points() > 0) return currentRedemption(order, decision);
         if (decision == null || decision.pending() || !current(order, decision)) return false;
         if (order.getDiscountPolicyId() != decision.policy().getPolicyId()
                 || order.getDiscountAmount().compareTo(decision.amount()) != 0

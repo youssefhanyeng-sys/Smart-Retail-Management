@@ -388,6 +388,45 @@ public final class BackOffice {
         });
     }
 
+    // ================= LOYALTY POINTS =================
+
+    /** What one point is worth at the till in a new store. */
+    public static final BigDecimal DEFAULT_POINT_VALUE = new BigDecimal("0.50");
+
+    /** The current value of one loyalty point at the till, or null when points cannot be spent. */
+    public BigDecimal pointValue(StaffSession session) {
+        AppState data = state.getCurrentState();
+        Employee actor = LiveStore.resolve(data, session, MANAGE_BUSINESS);
+        var reward = new Workspace(data, actor, clock).pointsReward();
+        return reward == null ? null : reward.getDiscountValue();
+    }
+
+    /**
+     * Sets what one point is worth (0 turns spending off). Saved orders keep the policy they
+     * used, so the old value is closed and a new one starts today.
+     */
+    public void setPointValue(StaffSession session, BigDecimal value) throws IOException {
+        if (value == null || value.signum() < 0) throw new IllegalArgumentException("Point value: enter 0 or more.");
+        state.update(data -> {
+            Employee actor = LiveStore.resolve(data, session, MANAGE_BUSINESS);
+            int changed = 0;
+            for (var policy : data.getDiscounts())
+                if (policy.isActive() && policy.getType() == discount.DiscountType.LOYALTY_REWARD) {
+                    policy.deactivate();
+                    changed = policy.getPolicyId();
+                }
+            if (value.signum() > 0) {
+                LocalDate today = LocalDate.now(clock);
+                changed = data.nextId(IdGenerator.Category.DISCOUNT_POLICY);
+                data.addDiscount(new discount.DiscountPolicy(changed, "Loyalty points",
+                        discount.DiscountType.LOYALTY_REWARD, value, BigDecimal.ZERO, today, today.plusYears(10),
+                        false, true));
+            }
+            if (changed > 0) data.log(actor, Shifts.AuditLog.Action.SETTINGS, Integer.toString(changed));
+            return null;
+        });
+    }
+
     // ================= SUPPLIERS =================
 
     public record SupplierView(String id, String name, String contact, String phone, String email,

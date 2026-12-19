@@ -151,6 +151,33 @@ public final class AccountsTest {
         check(eq(report.takingsByMethod().get("CASH"), "55.37"), "Cash takings");
         check(report.format("EGP").contains("Operating profit"), "Printable statement");
         check(accounts.report(owner, today.minusDays(9), today.minusDays(1)).salesCount() == 0, "Other dates empty");
+
+        // Loyalty points spent as money off: 0.50 each in a new store, one discount per order.
+        check(store.catalog(cashier).pointValue().compareTo(new BigDecimal("0.50")) == 0, "Point value");
+        int balance = state.getCurrentState().getLoyaltyAccounts().getFirst().getPointsBalance();
+        Cart pay = new Cart();
+        pay.add(new Cart.Line(productId(state, "Water"), null, Map.of(), 1, ""));
+        pay.setPointsToRedeem(2);
+        rejects(() -> store.preview(cashier, pay), "Points without a customer");
+        pay.setCustomerId(laila);
+        pay.setPointsToRedeem(balance + 1);
+        rejects(() -> store.preview(cashier, pay), "More points than the balance");
+        pay.setPointsToRedeem(2);
+        pay.setDiscountPolicyId(managerOff);
+        rejects(() -> store.preview(cashier, pay), "Points and a discount together");
+        pay.setDiscountPolicyId(0);
+        check(eq(store.preview(cashier, pay).calculateDiscount(), "1.00"), "Two points take 1.00 off");
+        store.checkout(cashier, pay, new CashPayment(new BigDecimal("20")));
+        var movements = state.getCurrentState().getLoyaltyMovements();
+        check(movements.stream().anyMatch(m -> m.getPointsChange() == -2 && m.getReason().contains("spent")),
+                "Points spent are recorded");
+        check(state.getCurrentState().getLoyaltyAccounts().getFirst().getPointsBalance() == balance - 2 + 1,
+                "Balance: minus 2 spent, plus 1 earned on 14.00");
+        rejects(() -> store.backOffice().setPointValue(manager, BigDecimal.ONE), "Manager changes point value");
+        store.backOffice().setPointValue(owner, BigDecimal.ONE);
+        check(store.catalog(cashier).pointValue().compareTo(BigDecimal.ONE) == 0, "New point value");
+        store.backOffice().setPointValue(owner, BigDecimal.ZERO);
+        check(store.catalog(cashier).pointValue() == null, "Points spending turned off");
         check(new FileDataStore(folder).load().validateReferences(), "Saved data is consistent");
     }
 
