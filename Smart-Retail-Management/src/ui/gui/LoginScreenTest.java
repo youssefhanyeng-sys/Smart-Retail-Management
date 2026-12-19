@@ -36,7 +36,7 @@ public final class LoginScreenTest {
             password = (JPasswordField) form.getComponent(3);
             submit = (JButton) form.getComponent(4);
             message = (JLabel) form.getComponent(5);
-            for (Screen screen : new Screen[]{Screen.HOME, Screen.OWNER, Screen.REPORTS, Screen.POS, Screen.KITCHEN})
+            for (Screen screen : new Screen[]{Screen.HOME, Screen.OWNER, Screen.TODAY, Screen.REPORTS, Screen.POS, Screen.KITCHEN})
                 controller.register(screen, () -> {});
             controller.register(Screen.LOGIN, login::clearFields);
             controller.start();
@@ -44,8 +44,8 @@ public final class LoginScreenTest {
         });
         attempt("unknown", secret, Screen.LOGIN);
         attempt("owner", "invalid", Screen.LOGIN);
-        attempt(" OWNER ", secret, Screen.OWNER);
-        attempt("manager", secret, Screen.REPORTS);
+        attempt(" OWNER ", secret, Screen.TODAY);
+        attempt("manager", secret, Screen.TODAY);
         attempt("cashier", secret, Screen.POS);
         attempt("barista", secret, Screen.KITCHEN);
         SwingUtilities.invokeAndWait(() -> {
@@ -83,7 +83,7 @@ public final class LoginScreenTest {
                 return;
             }
             assert name.getText().isEmpty() && !controller.checkAccess("login");
-            assert controller.allows(Permission.EXPORT_DATA) == (expected == Screen.OWNER);
+            assert controller.allows(Permission.EXPORT_DATA) == user.strip().equalsIgnoreCase("owner");
             if (expected == Screen.POS || expected == Screen.KITCHEN) assert !controller.checkAccess("reports");
             controller.logout();
             assert controller.currentScreen() == Screen.HOME && !controller.checkAccess(expected.name());

@@ -47,9 +47,10 @@ public final class BackOfficeWindowTest {
                 frame.showScreen("employees");
                 check(visible("HOME"), "Staff screen open without sign-in");
             });
-            signIn("nour", SECRET, "POS");
+            signIn("nour", SECRET, "TODAY");
             SwingUtilities.invokeAndWait(() -> {
-                for (String link : List.of("Menu setup", "Stock", "Staff", "Shop details"))
+                for (String link : List.of("Today", "Menu setup", "Stock", "Suppliers", "Staff", "Staff shifts",
+                        "Reports", "Shop details"))
                     check(button(link).isVisible(), "Owner sees " + link);
 
                 frame.showScreen("settings");

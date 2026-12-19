@@ -15,6 +15,10 @@ public class SetupScreen extends JPanel {
     private final JTextField discount = new JTextField();
     private final JTextField days = new JTextField();
     private final JTextField footer = new JTextField();
+    private final JTextField shopName = new JTextField();
+    private final JTextField address = new JTextField();
+    private final JTextField phone = new JTextField();
+    private final JTextField email = new JTextField();
     private final JCheckBox loyalty = new JCheckBox("Enable loyalty");
     private final JButton save = new JButton("Save settings");
     private boolean saving;
@@ -38,6 +42,10 @@ public class SetupScreen extends JPanel {
         field("Maximum cashier discount (%)", discount);
         field("Expiry warning days", days);
         field("Receipt footer (optional)", footer);
+        field("Shop name (printed on receipts)", shopName);
+        field("Shop address", address);
+        field("Shop phone", phone);
+        field("Shop email", email);
         add(loyalty);
         add(save);
         save.addActionListener(event -> submit(setup, onSaved));
@@ -83,12 +91,21 @@ public class SetupScreen extends JPanel {
             invalidSetting.accept("Check the store settings and try again.");
             return;
         }
+        StoreSetup.Details details = new StoreSetup.Details(shopName.getText(), address.getText(),
+                phone.getText(), email.getText());
+        try {
+            StoreSetup.named(settings, details);
+        } catch (IllegalArgumentException incomplete) {
+            shopName.requestFocusInWindow();
+            invalidSetting.accept(incomplete.getMessage());
+            return;
+        }
         saving = true;
         for (Component component : getComponents()) component.setEnabled(false);
         save.setText("Saving…");
         new SwingWorker<Void, Void>() {
             protected Void doInBackground() throws java.io.IOException {
-                setup.save(settings);
+                setup.save(settings, details);
                 return null;
             }
 

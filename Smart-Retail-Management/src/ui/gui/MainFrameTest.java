@@ -50,7 +50,7 @@ public class MainFrameTest {
                 frame.showScreen("menu");
                 check(visible("SETUP"), "Setup bypass");
                 SetupScreen form = find(frame, SetupScreen.class).getFirst();
-                String[] input = {"egp", "08:00", "22:00", "14", "10", "3", "Thank you"};
+                String[] input = {"egp", "08:00", "22:00", "14", "10", "3", "Thank you", "", "", "", ""};
                 int index = 0;
                 for (var field : find(form, JTextField.class)) field.setText(input[index++]);
                 frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING));
