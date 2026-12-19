@@ -144,13 +144,41 @@ public final class StoreSetup {
     }
 
     public synchronized void save(StoreSettings settings) throws IOException {
+        save(settings, null);
+    }
+
+    /** The shop's name and contact details for receipts; all four, or none at setup. */
+    public record Details(String name, String address, String phone, String email) {
+        public boolean blank() {
+            return java.util.stream.Stream.of(name, address, phone, email).allMatch(v -> v == null || v.isBlank());
+        }
+    }
+
+    /** The named shop for these details, or null when they are blank. Refuses incomplete details. */
+    public static CoffeeShop named(StoreSettings settings, Details details) {
+        if (details == null || details.blank()) return null;
+        try {
+            return new CoffeeShop("1", details.name(), details.address(), details.phone(), details.email(),
+                    "", settings);
+        } catch (business_errors.BusinessException invalid) {
+            throw new IllegalArgumentException("Fill in the shop name, address, phone and email "
+                    + "(name@example.com), or leave all four empty and add them later on Shop details.");
+        }
+    }
+
+    /**
+     * Saves the first settings and, when given, the shop's details. Details are all or
+     * nothing; the owner can add them later on Shop details.
+     */
+    public synchronized void save(StoreSettings settings, Details details) throws IOException {
         if (!firstRun) throw new IllegalStateException("Setup is closed for existing stores");
+        CoffeeShop prepared = named(settings, details);
         state.update(candidate -> {
             if (candidate.getVersion() != 0 || candidate.getCoffeeShop() != null) {
                 throw new IllegalStateException("Store is already configured");
             }
-            CoffeeShop shop = new CoffeeShop();
-            shop.setSettings(settings);
+            CoffeeShop shop = prepared == null ? new CoffeeShop() : prepared;
+            if (prepared == null) shop.setSettings(settings);
             candidate.setCoffeeShop(shop);
             // Loyalty points are worth money at the till: 1 point per 10 spent, 0.50 per point
             // spent back (5% back). Owners change the value in the back office.

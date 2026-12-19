@@ -57,7 +57,7 @@ public class AppStartupTest {
         CountDownLatch saved = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> {
             SetupScreen form = new SetupScreen(setup, saved::countDown);
-            String[] fields = {"egp", "08:00", "22:00", "14", "10", "5", "Welcome"};
+            String[] fields = {"egp", "08:00", "22:00", "14", "10", "5", "Welcome", "", "", "", ""};
             int index = 0;
             for (var component : form.getComponents()) {
                 if (component instanceof JTextField field) field.setText(fields[index++]);
