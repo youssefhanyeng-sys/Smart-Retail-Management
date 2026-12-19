@@ -99,6 +99,30 @@ public final class BackupManager {
         }
     }
 
+    /**
+     * Deletes the oldest backups so at most {@code keep} remain. Names start with a sortable
+     * time stamp. Folders that are not managed backups are left alone.
+     */
+    public void pruneBackups(int keep) {
+        if (Files.notExists(backupDirectory)) return;
+        List<Path> backups = new ArrayList<>();
+        try (var entries = Files.newDirectoryStream(backupDirectory, "backup-*")) {
+            for (Path entry : entries)
+                if (BACKUP_NAME.matcher(entry.getFileName().toString()).matches()
+                        && Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) backups.add(entry);
+        } catch (IOException unreadable) {
+            return;
+        }
+        backups.sort(null);
+        for (int i = 0; i < backups.size() - keep; i++) {
+            try {
+                FileDataStore.deleteFlat(backups.get(i));
+            } catch (IOException busy) {
+                // Try again after the next save.
+            }
+        }
+    }
+
     /** Returns a candidate only. Owner confirmation and publication belong to the coordinator. */
     public AppState restoreBackup(Path backup) throws IOException {
         Path directory = backup.toAbsolutePath().normalize();
