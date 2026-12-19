@@ -1,6 +1,7 @@
 package ui.gui;
 
 import order.Order;
+import order.OrderType;
 import payment.*;
 import receipt.Receipt;
 
@@ -9,56 +10,63 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
-import java.util.function.Function;
 
+/**
+ * Takes payment for a priced basket. The cashier types the card or wallet terminal's
+ * reference and confirms the terminal approved it. When the basket's discount needs a
+ * manager, the manager or owner signs in here before the payment is taken.
+ */
 public final class CheckoutDialog extends JDialog {
-    private final JComboBox<String> method;
-    private final JTextField cash = new JTextField(12);
-    private final JTextField reference = new JTextField(12);
-    private final JCheckBox approved;
-    private final JLabel message = new JLabel(" ");
-    private final JButton pay = new JButton("Confirm payment");
-    private final boolean live;
+    /** Charges the basket; the approver fields are null when no approval is needed. */
+    @FunctionalInterface
+    interface Pay {
+        Receipt pay(PaymentMethod method, String approverUsername, char[] approverPassword);
+    }
+
+    final JComboBox<String> method = new JComboBox<>(new String[]{"Cash", "Card", "Wallet"});
+    final JTextField cash = new JTextField(12);
+    final JTextField reference = new JTextField(12);
+    final JCheckBox approved = new JCheckBox("Approved on the terminal");
+    final JTextField approver = new JTextField(12);
+    final JPasswordField approverPassword = new JPasswordField(12);
+    final JLabel message = new JLabel(" ");
+    final JButton pay = new JButton("Confirm payment");
+    private final boolean needsApproval;
     private final String currency;
     private Receipt receipt;
 
-    CheckoutDialog(Component parent, Order order, Function<PaymentMethod, Receipt> checkout) {
-        this(parent, order, checkout, "EGP", false);
-    }
-
-    /**
-     * In a live store the cashier types the card or wallet terminal's reference and
-     * confirms the terminal approved it; training simulates both.
-     */
-    CheckoutDialog(Component parent, Order order, Function<PaymentMethod, Receipt> checkout,
-                   String currency, boolean live) {
-        super(SwingUtilities.getWindowAncestor(parent), live ? "Checkout" : "Training checkout",
-                ModalityType.APPLICATION_MODAL);
-        this.live = live;
+    CheckoutDialog(Component parent, Order order, Pay checkout, String currency, boolean needsApproval,
+                   String customerName) {
+        super(SwingUtilities.getWindowAncestor(parent), "Checkout", ModalityType.APPLICATION_MODAL);
         this.currency = currency;
-        method = new JComboBox<>(live ? new String[]{"Cash", "Card", "Wallet"}
-                : new String[]{"Cash", "Simulated card", "Simulated wallet"});
-        approved = new JCheckBox(live ? "Approved on the terminal" : "Simulate approval", !live);
+        this.needsApproval = needsApproval;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         JPanel panel = new JPanel(new BorderLayout(0, 14));
         panel.setBorder(new EmptyBorder(20, 20, 20, 20));
         setContentPane(panel);
-        JTextArea summary = new JTextArea(7, 36);
+        JTextArea summary = new JTextArea(8, 38);
         summary.setEditable(false);
-        summary.append("Takeaway" + (live ? "" : " " + order.getOrderNumber()) + "   •   " + order.getPickupName() + "\n");
+        String kind = order.getType() == OrderType.DINE_IN
+                ? "Dine in, table " + order.getTableSessionId() : "Takeaway";
+        summary.append(kind + "   |   " + order.getPickupName()
+                + (customerName == null ? "" : "   |   customer " + customerName) + "\n");
         for (var line : order.getItems()) {
             var size = line.getSelectedVariant();
-            summary.append(line.getQuantity() + " × " + line.getProduct().getName()
-                    + (size == null ? "" : " • " + size.getSizeName())
+            summary.append(line.getQuantity() + " x " + line.getProduct().getName()
+                    + (size == null ? "" : " | " + size.getSizeName())
                     + "    " + Money.money(line.calculateSubtotal()) + " " + currency + "\n");
             if (!Money.describe(line).isEmpty()) summary.append("   " + Money.describe(line) + "\n");
         }
+        if (order.getRedeemedPoints() > 0)
+            summary.append(order.getRedeemedPoints() + " loyalty points used\n");
         summary.append("Discount " + Money.money(order.calculateDiscount())
                 + "    Tax " + Money.money(order.calculateTax()) + " " + currency + "\n");
         summary.setCaretPosition(0);
         panel.add(new JScrollPane(summary), BorderLayout.CENTER);
         JPanel fields = new JPanel(new GridLayout(0, 1, 0, 6));
-        fields.add(new JLabel("Total due   " + Money.money(order.calculateTotal()) + " " + currency));
+        JLabel due = new JLabel("Total due   " + Money.money(order.calculateTotal()) + " " + currency);
+        due.setFont(due.getFont().deriveFont(Font.BOLD, 17f));
+        fields.add(due);
         fields.add(method);
         JPanel tender = new JPanel(new CardLayout());
         JPanel cashRow = new JPanel(new BorderLayout(8, 0));
@@ -66,15 +74,21 @@ public final class CheckoutDialog extends JDialog {
         cashRow.add(cash);
         tender.add(cashRow, "cash");
         JPanel electronic = new JPanel(new BorderLayout(8, 0));
-        if (live) {
-            electronic.add(new JLabel("Terminal reference"), BorderLayout.WEST);
-            electronic.add(reference, BorderLayout.CENTER);
-            electronic.add(approved, BorderLayout.EAST);
-        } else {
-            electronic.add(approved);
-        }
+        electronic.add(new JLabel("Terminal reference"), BorderLayout.WEST);
+        electronic.add(reference, BorderLayout.CENTER);
+        electronic.add(approved, BorderLayout.EAST);
         tender.add(electronic, "electronic");
         fields.add(tender);
+        if (needsApproval) {
+            JLabel note = new JLabel("This discount needs a manager or owner to sign in.");
+            fields.add(note);
+            JPanel who = new JPanel(new GridLayout(1, 4, 6, 0));
+            who.add(new JLabel("Manager username"));
+            who.add(approver);
+            who.add(new JLabel("Password"));
+            who.add(approverPassword);
+            fields.add(who);
+        }
         fields.add(message);
         method.addActionListener(e -> {
             ((CardLayout) tender.getLayout()).show(tender, method.getSelectedIndex() == 0 ? "cash" : "electronic");
@@ -85,24 +99,35 @@ public final class CheckoutDialog extends JDialog {
             public void removeUpdate(DocumentEvent e) { previewChange(order); }
             public void changedUpdate(DocumentEvent e) { previewChange(order); }
         });
+        JPanel buttons = new JPanel(new GridLayout(1, 2, 8, 0));
         JButton cancel = new JButton("Back to basket");
         cancel.addActionListener(e -> dispose());
-        fields.add(cancel);
-        fields.add(pay);
-        pay.addActionListener(e -> {
-            if (receipt != null || !pay.isEnabled()) return;
-            pay.setEnabled(false);
-            try {
-                receipt = checkout.apply(payment(order.getOrderId()));
-                dispose();
-            } catch (IllegalArgumentException | IllegalStateException | SecurityException invalid) {
-                message.setText(invalid.getMessage());
-                pay.setEnabled(true);
-            }
-        });
+        buttons.add(cancel);
+        buttons.add(pay);
+        fields.add(buttons);
+        pay.addActionListener(e -> confirm(checkout));
+        getRootPane().setDefaultButton(pay);
         panel.add(fields, BorderLayout.SOUTH);
         pack();
         setLocationRelativeTo(parent);
+    }
+
+    void confirm(Pay checkout) {
+        if (receipt != null || !pay.isEnabled()) return;
+        pay.setEnabled(false);
+        char[] secret = needsApproval ? approverPassword.getPassword() : null;
+        try {
+            if (needsApproval && (approver.getText().isBlank() || secret.length == 0))
+                throw new IllegalArgumentException("A manager or owner must sign in to approve this discount.");
+            receipt = checkout.pay(payment(), needsApproval ? approver.getText().strip() : null, secret);
+            dispose();
+        } catch (RuntimeException invalid) {
+            message.setText(LivePOSScreen.message(invalid));
+            pay.setEnabled(true);
+        } finally {
+            if (secret != null) java.util.Arrays.fill(secret, '\0');
+            approverPassword.setText("");
+        }
     }
 
     private void previewChange(Order order) {
@@ -118,13 +143,13 @@ public final class CheckoutDialog extends JDialog {
         }
     }
 
-    private PaymentMethod payment(int orderId) {
-        String ref = live ? reference.getText().strip() : "DEMO-" + orderId;
-        if (live && method.getSelectedIndex() != 0 && ref.isEmpty())
+    private PaymentMethod payment() {
+        String ref = reference.getText().strip();
+        if (method.getSelectedIndex() != 0 && ref.isEmpty())
             throw new IllegalArgumentException("Enter the terminal's payment reference.");
         return switch (method.getSelectedIndex()) {
             case 1 -> new CardPayment(ref, approved.isSelected());
-            case 2 -> new DigitalWalletPayment(live ? "Wallet" : "Demo wallet", ref, approved.isSelected());
+            case 2 -> new DigitalWalletPayment("Wallet", ref, approved.isSelected());
             default -> payment.CashPayment.parse(cash.getText());
         };
     }
