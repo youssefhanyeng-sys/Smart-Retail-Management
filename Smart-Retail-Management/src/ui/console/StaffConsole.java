@@ -109,8 +109,18 @@ public final class StaffConsole {
             return;
         }
         System.out.println("Signed in as " + session + ".");
+        printAlerts(session);
         staffMenu(session);
         System.out.println("Signed out.");
+    }
+
+    private void printAlerts(StaffSession session) {
+        var alerts = store.alerts(session);
+        if (alerts.isEmpty()) return;
+        System.out.println("Alerts (" + alerts.size() + "):");
+        alerts.stream().limit(10).forEach(a -> System.out.println("  " + a.getPriority() + " | " + a.getTitle()
+                + " | " + a.getMessage()));
+        if (alerts.size() > 10) System.out.println("  ...and " + (alerts.size() - 10) + " more.");
     }
 
     private void staffMenu(StaffSession session) {

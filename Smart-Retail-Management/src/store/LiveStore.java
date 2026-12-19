@@ -206,7 +206,10 @@ public final class LiveStore {
      * verified manager or owner; a preview without one shows the price before discount.
      */
     private Order buildOrder(Workspace work, Cart cart, Employee approver) {
-        Order order = work.pos.createOrder(work.actor, pickupName(cart), cart.getOrderType());
+        String pickup = pickupName(cart);
+        if (cart.getPickupName().isBlank() && cart.getCustomerId() > 0)
+            pickup = work.customer(cart.getCustomerId()).getFullName();
+        Order order = work.pos.createOrder(work.actor, pickup, cart.getOrderType());
         if (cart.getOrderType() == OrderType.DINE_IN) {
             if (cart.getTableNumber() <= 0) throw new IllegalArgumentException("Enter the table number.");
             order.setTableSessionId(cart.getTableNumber());
@@ -370,6 +373,34 @@ public final class LiveStore {
             }
         }
         throw new IllegalArgumentException("That extra is no longer offered.");
+    }
+
+    // ================= ALERTS =================
+
+    /**
+     * Mohamed's notifications for this person, highest priority first: low stock, expiring
+     * and expired lots for stock staff, and ready orders for cashiers and baristas. They are
+     * worked out from the saved stock and kitchen records each time, so they never go stale
+     * and nothing extra needs saving.
+     */
+    public List<notification.Notification> alerts(StaffSession session) {
+        AppState snapshot = state.getCurrentState();
+        Employee actor = resolve(snapshot, session);
+        notification.NotificationManager inbox = new notification.NotificationManager();
+        if (actor.hasPermission(MANAGE_INVENTORY)) {
+            Workspace work = new Workspace(snapshot, actor, clock);
+            new notification.NotificationService(inbox, snapshot::getKitchenTickets, work.inventory)
+                    .checkInventoryAlerts(snapshot.getCoffeeShop().getSettings().getExpiryWarningDays());
+        }
+        if (actor.hasPermission(PROCESS_SALE) || actor.hasPermission(PREPARE_ORDER)) {
+            var orders = new notification.NotificationService(inbox, snapshot::getKitchenTickets);
+            for (KitchenTicket ticket : snapshot.getKitchenTickets())
+                if (ticket.getStatus() == OrderStatus.READY) orders.notifyOrderReady(Integer.toString(ticket.getOrderId()));
+        }
+        List<notification.Notification> all = new ArrayList<>(inbox.getAllNotifications());
+        all.sort(Comparator.comparing(notification.Notification::getPriority).reversed()
+                .thenComparing(notification.Notification::getCreatedAt));
+        return List.copyOf(all);
     }
 
     // ================= KITCHEN =================
