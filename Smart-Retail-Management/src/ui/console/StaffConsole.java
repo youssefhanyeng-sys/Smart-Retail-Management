@@ -85,7 +85,8 @@ public final class StaffConsole {
                     continue;
                 }
                 store.createOwner(name, phone, email, username, password);
-                System.out.println("Owner account created. Sign in with " + username.strip() + ".");
+                System.out.println("Owner account created. Sign in with " + username.strip()
+                        + ", then choose 7 Shop details to set the store name printed on receipts.");
                 return;
             } catch (BusinessException invalid) {
                 System.out.println("Check the name, phone, email (name@example.com) and username.");
