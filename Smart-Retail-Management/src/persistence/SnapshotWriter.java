@@ -1,5 +1,9 @@
 package persistence;
 
+import expense_transaction_queries.Expense;
+import inventory.StockAdjustment;
+import transaction.purchase.Purchase;
+
 import order.Order;
 import authentication_and_security.EmployeeRecord;
 import payment.PaymentResult;
@@ -173,6 +177,25 @@ public final class SnapshotWriter {
                     t.add(RETURN_ITEMS, id, line.getOriginalSaleLineId(), line.getReturnedQuantity(),
                             line.getRefundAmountBeforeTax(), line.getReversedTax(), line.isRestock());
                 }
+            } else if (transaction instanceof Purchase purchase) {
+                t.add(PURCHASES, id, purchase.getSupplierId(), purchase.getInvoiceNumber(),
+                        purchase.getReceivedDate(), purchase.getAmountPaid(), purchase.getPaymentReference(),
+                        purchase.getShiftId());
+                int position = 0;
+                for (var line : purchase.getItems()) {
+                    t.add(PURCHASE_ITEMS, id, position++, line.getStockId(), line.getQuantity(),
+                            line.getUnitCost(), line.getExpiryDate());
+                }
+                continue;
+            } else if (transaction instanceof StockAdjustment adjustment) {
+                t.add(STOCK_ADJUSTMENTS, id, adjustment.getStockId(), adjustment.getBatchId(),
+                        adjustment.getQuantityChange(), adjustment.getReason(), adjustment.getMovementType(),
+                        adjustment.getRecordedCost());
+                continue;
+            } else if (transaction instanceof Expense expense) {
+                t.add(EXPENSES, id, expense.getCategory(), expense.getDescription(), expense.getAmount(),
+                        expense.getDate(), expense.getPaymentReference());
+                continue;
             } else {
                 throw new IllegalArgumentException("Unsupported transaction " + id);
             }

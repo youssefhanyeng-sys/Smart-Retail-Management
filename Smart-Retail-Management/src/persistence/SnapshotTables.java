@@ -41,14 +41,35 @@ final class SnapshotTables {
         RECEIPTS("receiptNumber saleId orderNumber customerName cashierName storeName storeAddress currency issuedAt"),
         SHIFTS("position shiftId employeeId startTime openingCash endTime closingCash"),
         EMPLOYEES("employeeId role fullName phone email username salary hireDate active verifier"),
-        AUDIT_LOGS("position logId employeeId action entityId timestamp");
+        AUDIT_LOGS("position logId employeeId action entityId timestamp"),
+        PURCHASES(4, "transactionId supplierId invoiceNumber receivedDate amountPaid paymentReference shiftId"),
+        PURCHASE_ITEMS(4, "transactionId position stockId quantity unitCost expiryDate"),
+        STOCK_ADJUSTMENTS(4, "transactionId stockId batchId quantityChange reason movementType recordedCost"),
+        EXPENSES(4, "transactionId category description amount date paymentReference");
 
         final List<String> header;
         final String file;
+        /** The first schema version that has this file; older snapshots load it as empty. */
+        final int sinceSchema;
 
         Table(String names) {
+            this(1, names);
+        }
+
+        Table(int sinceSchema, String names) {
+            this.sinceSchema = sinceSchema;
             header = List.of(names.split(" "));
             file = name().toLowerCase(Locale.ROOT) + ".csv";
+        }
+
+        boolean presentIn(int schema) {
+            return schema >= sinceSchema;
+        }
+
+        static int countIn(int schema) {
+            int count = 0;
+            for (Table table : values()) if (table.presentIn(schema)) count++;
+            return count;
         }
     }
 
@@ -133,8 +154,10 @@ final class SnapshotTables {
         SnapshotTables tables = new SnapshotTables();
         String schema = manifest.getProperty("schemaVersion");
         boolean legacy = "1".equals(schema);
+        int schemaNumber = Integer.parseInt(schema);
         for (Table table : Table.values()) {
             if (legacy && table == Table.EMPLOYEES) continue;
+            if (!table.presentIn(schemaNumber)) continue;
             var rows = csv.readRows(directory.resolve(table.file));
             boolean positionsOnly = (legacy && table == Table.AUDIT_LOGS)
                     || ((legacy || "2".equals(schema)) && table == Table.SHIFTS);
@@ -153,6 +176,16 @@ final class SnapshotTables {
             }
         }
         return tables;
+    }
+
+    /** Test helper: turns a current snapshot into an older schema by dropping newer files. */
+    static void dropTablesNewerThan(Path directory, Properties manifest, int schema) throws IOException {
+        for (Table table : Table.values()) {
+            if (table.presentIn(schema)) continue;
+            manifest.remove("sha256." + table.file);
+            manifest.remove("rows." + table.file);
+            java.nio.file.Files.deleteIfExists(directory.resolve(table.file));
+        }
     }
 
     void verifyRoundTrip(SnapshotTables rebuilt) throws IOException {
