@@ -33,6 +33,9 @@ import inventory.StockMovement;
 import inventory.MeasurementUnit;
 import inventory.MovementType;
 import supplier.Supplier;
+import transaction.purchase.Purchase;
+import inventory.StockAdjustment;
+import expense_transaction_queries.Expense;
 
 // Ahmed - Orders and Transactions
 import transaction.Transaction;
@@ -180,7 +183,9 @@ public class AppState {
         copy.stockMovements.addAll(stockMovements);
         copy.receipts.addAll(receipts);
         for (Transaction transaction : transactions) {
-            if (!(transaction instanceof Sale || transaction instanceof Return)) {
+            if (!(transaction instanceof Sale || transaction instanceof Return
+                    || transaction instanceof Purchase || transaction instanceof StockAdjustment
+                    || transaction instanceof Expense)) {
                 throw new UnsupportedOperationException("Unknown transaction type: " + transaction.getClass());
             }
             copy.transactions.add(transaction);
@@ -483,6 +488,14 @@ public class AppState {
         return idGenerator.snapshot();
     }
 
+    /**
+     * Moves the counters past every ID a command's own generator issued, so IDs that never
+     * become a saved record (order lines, requests) are not handed out twice.
+     */
+    public synchronized void reserveIds(Map<IdGenerator.Category, Integer> issued) {
+        for (var entry : issued.entrySet()) reserveId(entry.getKey(), entry.getValue());
+    }
+
     private void reserveId(IdGenerator.Category category, String text) {
         // Opaque keys such as "SKU-42" have no agreed integer mapping.
         if (!text.matches("[0-9]+")) return;
@@ -684,12 +697,15 @@ public class AppState {
                 case ADJUSTMENT -> change.signum() != 0;
             };
             if (!validSign) return false;
-            if (movement.getType() != MovementType.SALE) batchesWithLedger.add(batch.getBatchId());
+            // Deliveries and stock counts record the lot's full ledger. Sales and refunds
+            // alone only move stock away from, and back towards, the initial quantity.
+            if (movement.getType() != MovementType.SALE && movement.getType() != MovementType.RETURN)
+                batchesWithLedger.add(batch.getBatchId());
             totals.merge(batch.getBatchId(), change, BigDecimal::add);
         }
         for (StockBatch batch : batches) {
-            // InventoryManager loads existing lots without posting an opening movement.
-            // For its sale-only history, deductions start from the batch's initial quantity.
+            // Lots loaded without a delivery have no opening movement, so their
+            // changes start from the batch's initial quantity.
             BigDecimal expected = totals.getOrDefault(batch.getBatchId(), BigDecimal.ZERO);
             if (!batchesWithLedger.contains(batch.getBatchId())) expected = batch.getInitialQuantity().add(expected);
             if (expected.compareTo(batch.getRemainingQuantity()) != 0) return false;
@@ -760,6 +776,8 @@ public class AppState {
                 sales.put(sale.getTransactionId(), sale);
             } else if (transaction instanceof Return refund) {
                 refunds.add(refund);
+            } else if (!hasValidStockLinks(transaction)) {
+                return false;
             }
         }
         for (Receipt receipt : receipts) {
@@ -772,6 +790,25 @@ public class AppState {
         return SaleOrderValidator.validate(orders, sales.values(), customerIds)
                 && hasValidLoyaltyBalances(accountIds, sales, refunds)
                 && RefundValidator.validate(sales, refunds);
+    }
+
+    /** Purchases name a saved supplier and stock items; adjustments name a saved lot. */
+    private boolean hasValidStockLinks(Transaction transaction) {
+        Set<String> stockIds = collectIds(stockItems, StockItem::getStockId);
+        if (transaction instanceof Purchase purchase) {
+            if (!collectIds(suppliers, Supplier::getSupplierId).contains(purchase.getSupplierId())) return false;
+            for (var line : purchase.getItems()) {
+                if (!stockIds.contains(line.getStockId())) return false;
+            }
+        } else if (transaction instanceof StockAdjustment adjustment) {
+            boolean lotFound = false;
+            for (StockBatch batch : batches) {
+                if (batch.getBatchId().equals(adjustment.getBatchId())
+                        && batch.getStockId().equals(adjustment.getStockId())) lotFound = true;
+            }
+            return lotFound;
+        }
+        return true;
     }
 
     private boolean hasValidLoyaltyBalances(Set<Integer> accountIds, Map<Integer, Sale> sales, List<Return> refunds) {

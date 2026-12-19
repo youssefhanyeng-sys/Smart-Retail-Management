@@ -17,7 +17,7 @@ The first two app launches share the practice store. Use the same absolute data 
 
 ## Console practice
 
-The normal console displays the configured hours, public catalog and table feed. A menu listing does not reserve stock. Staff operations are unavailable until authentication is integrated.
+The normal console displays the configured hours, public catalog and table feed. A menu listing does not reserve stock. Choose 4 to create the owner account on a new store, or to sign in. See "Running a real store" below.
 
 Launch with `--demo` and use fictional details. The session uses its own managers and generated staff identities. All payments and approvals are simulated. Closing the process discards the session. The training menu uses EGP and zero tax.
 
@@ -37,7 +37,7 @@ For a quick walkthrough, choose 2, enter the sample phone, buy two coffees and t
 
 ## Swing training POS
 
-Run `App --gui --demo` for a separate in-memory till. The training window opens directly on the POS and never loads the shop directory. Home shows the session totals. Returning to Training POS preserves the current basket. Regular `--gui` keeps the staff POS locked.
+Run `App --gui --demo` for a separate in-memory till. The training window opens directly on the POS and never loads the shop directory. Home shows the session totals. Returning to Training POS preserves the current basket. Regular `--gui` opens the staff screens only after sign-in.
 
 Choose Guest or Sample Customer. Search by name or SKU, filter by category, then click a product to choose quantity, size, extras and instructions. Select a basket row to edit its quantity or remove it. Changes to quantities or customer invalidate an earlier discount. Apply the simulated approval after finishing the order.
 
@@ -50,6 +50,22 @@ javac --release 21 -encoding UTF-8 -d ../build -sourcepath . App.java ui/console
 java -ea -cp ../build ui.console.POSScreenTest
 java -cp ../build App --gui --demo
 ```
+
+## Running a real store
+
+Without `--demo`, the console and the window work on the saved store. On a new store, finish the setup, then create the owner account (console option 4, or the button on Staff sign in). The owner then sets the store up:
+
+| Step | Console (after sign-in) | Window |
+| --- | --- | --- |
+| Shop name and address for receipts | 7 Shop details | Shop details |
+| Starter categories (Hot drinks, Cold drinks, Pastries, Packaged goods) | 6, then 2 | Menu setup, Categories tab |
+| Stock items in grams, millilitres or pieces | 6, then 3 | Stock, New stock item |
+| Deliveries (quantity, cost of one unit, expiry for perishables) | 6, then 4 | Stock, Record a delivery |
+| Items sold by the piece, linked to a stock item counted in pieces | 6, then 5 | Menu setup, Item tab |
+| Drinks with a recipe for each size | 6, then 6 | Menu setup, Drink tab |
+| Staff accounts | 5 Staff | Staff |
+
+Owners add any role. Managers add cashiers and baristas, reset their passwords and deactivate them. Cashiers sell and start refunds. A manager or the owner approves a refund with their own password. The owner may approve their own refund. Everyone else needs a second person. Refunds do not put items back into stock.
 
 ## Training customers
 
