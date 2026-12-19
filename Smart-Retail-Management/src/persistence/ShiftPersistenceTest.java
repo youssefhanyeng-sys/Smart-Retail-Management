@@ -173,6 +173,7 @@ public final class ShiftPersistenceTest {
         Path file = dir.resolve("manifest.properties");
         var manifest = BackupManager.readProperties(file);
         manifest.setProperty("schemaVersion", schema);
+        SnapshotTables.dropTablesNewerThan(dir, manifest, Integer.parseInt(schema));
         manifest.setProperty("sha256.shifts.csv", BackupManager.sha256(dir.resolve("shifts.csv")));
         try (var writer = Files.newBufferedWriter(file)) { manifest.store(writer, null); }
         Path pointer = dir.getParent().getParent().resolve("current_snapshot.properties");

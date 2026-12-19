@@ -1,5 +1,7 @@
 package supplier;
 
+import persistence.AppState;
+
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
 
@@ -11,13 +13,22 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiPredicate;
 
-/** Supplier master records for one in-memory state. The caller supplies the permission check. */
+/**
+ * Supplier records. They live in the shop's AppState, so a command's changes are saved
+ * with everything else; the caller supplies the permission check.
+ */
 public final class SupplierManager {
-    private final Map<String, Supplier> suppliers = new LinkedHashMap<>();
+    private final AppState state;
     private final BiPredicate<Employee, Permission> allowed;
 
-    public SupplierManager(BiPredicate<Employee, Permission> allowed) {
+    public SupplierManager(AppState state, BiPredicate<Employee, Permission> allowed) {
+        this.state = Objects.requireNonNull(state);
         this.allowed = Objects.requireNonNull(allowed);
+    }
+
+    /** A manager over its own empty state, for unit tests and standalone use. */
+    public SupplierManager(BiPredicate<Employee, Permission> allowed) {
+        this(new AppState(), allowed);
     }
 
     private void require(Employee actor) {
@@ -39,21 +50,23 @@ public final class SupplierManager {
     public synchronized void addSupplier(Employee actor, Supplier supplier) {
         require(actor);
         Objects.requireNonNull(supplier, "Supplier is required");
-        if (suppliers.containsKey(supplier.getSupplierId())) {
+        if (find(supplier.getSupplierId()) != null) {
             throw new IllegalArgumentException("Duplicate supplier ID: " + supplier.getSupplierId());
         }
-        requireUniqueName(supplier);
-        suppliers.put(supplier.getSupplierId(), supplier);
+        requireUniqueName(supplier.getSupplierId(), supplier.getCompanyName());
+        state.addSupplier(supplier);
     }
 
+    /** Copies the given details onto the saved supplier with the same ID. */
     public synchronized void updateSupplier(Employee actor, Supplier supplier) {
         require(actor);
         Objects.requireNonNull(supplier, "Supplier is required");
-        if (!suppliers.containsKey(supplier.getSupplierId())) {
-            throw new IllegalArgumentException("Unknown supplier: " + supplier.getSupplierId());
-        }
-        requireUniqueName(supplier);
-        suppliers.put(supplier.getSupplierId(), supplier);
+        Supplier saved = findSupplier(supplier.getSupplierId());
+        requireUniqueName(supplier.getSupplierId(), supplier.getCompanyName());
+        saved.updateContactDetails(supplier.getCompanyName(), supplier.getContactPerson(),
+                supplier.getPhone(), supplier.getEmail(), supplier.getAddress());
+        saved.setNotes(supplier.getNotes());
+        if (!supplier.isActive()) saved.deactivate();
     }
 
     /** Deactivates only: past purchases keep pointing at the supplier. */
@@ -63,22 +76,29 @@ public final class SupplierManager {
     }
 
     public synchronized Supplier findSupplier(String id) {
-        Supplier supplier = suppliers.get(id);
+        Supplier supplier = find(id);
         if (supplier == null) {
             throw new IllegalArgumentException("Unknown supplier: " + id);
         }
         return supplier;
     }
 
-    /** Active and inactive suppliers, in insertion order. */
+    /** Active and inactive suppliers, in the order they were added. */
     public synchronized List<Supplier> getSuppliers() {
-        return List.copyOf(suppliers.values());
+        return List.copyOf(state.getSuppliers());
     }
 
-    private void requireUniqueName(Supplier supplier) {
-        for (Supplier current : suppliers.values()) {
-            if (!current.getSupplierId().equals(supplier.getSupplierId())
-                    && current.getCompanyName().equalsIgnoreCase(supplier.getCompanyName())) {
+    private Supplier find(String id) {
+        for (Supplier supplier : state.getSuppliers()) {
+            if (supplier.getSupplierId().equals(id)) return supplier;
+        }
+        return null;
+    }
+
+    private void requireUniqueName(String id, String companyName) {
+        for (Supplier current : state.getSuppliers()) {
+            if (!current.getSupplierId().equals(id)
+                    && current.getCompanyName().equalsIgnoreCase(companyName.strip())) {
                 throw new IllegalArgumentException("Duplicate supplier name");
             }
         }
