@@ -99,6 +99,37 @@ public class FileDataStore implements DataStore {
             }
             throw failure;
         }
+        pruneSnapshots(version);
+        backups.pruneBackups(KEEP_BACKUPS);
+    }
+
+    /** Published snapshots kept besides backups; older ones are recoverable from backups/. */
+    static final int KEEP_SNAPSHOTS = 3;
+    /** Verified backups kept; each save adds one. */
+    static final int KEEP_BACKUPS = 30;
+
+    /**
+     * Removes published snapshots older than the newest {@link #KEEP_SNAPSHOTS}. Only plain
+     * numbered folders are touched; a failed delete is left for the next save.
+     */
+    private void pruneSnapshots(long current) {
+        try (var entries = Files.newDirectoryStream(snapshots)) {
+            for (Path entry : entries) {
+                String name = entry.getFileName().toString();
+                if (!name.matches("0|[1-9][0-9]{0,18}") || Long.parseLong(name) > current - KEEP_SNAPSHOTS) continue;
+                if (!Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) continue;
+                deleteFlat(entry);
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Pruning is housekeeping. The new snapshot is already published.
+        }
+    }
+
+    static void deleteFlat(Path directory) throws IOException {
+        try (var files = Files.newDirectoryStream(directory)) {
+            for (Path file : files) Files.delete(file);
+        }
+        Files.delete(directory);
     }
 
     private void writeSnapshot(Path directory, AppState state) throws IOException {

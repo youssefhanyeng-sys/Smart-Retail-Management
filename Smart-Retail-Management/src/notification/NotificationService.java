@@ -62,7 +62,8 @@ public class NotificationService {
         KitchenTicket matchingTicket = null;
 
         for (KitchenTicket ticket : currentTickets) {
-            if (orderId.equals(ticket.getOrderId())) {
+            // Ticket IDs are ints; compare as text so "7" matches order 7.
+            if (orderId.strip().equals(Integer.toString(ticket.getOrderId()))) {
                 matchingTicket = ticket;
                 break;
             }
@@ -96,6 +97,11 @@ public class NotificationService {
     }
 
     public void checkInventoryAlerts() {
+        checkInventoryAlerts(7);
+    }
+
+    /** Low stock and expiry alerts, warning {@code expiryWarningDays} days ahead (the shop setting). */
+    public void checkInventoryAlerts(int expiryWarningDays) {
 
         if (inventoryManager == null) {
             return;
@@ -103,7 +109,7 @@ public class NotificationService {
 
         List<InventoryAlert> alerts = new ArrayList<>();
         alerts.addAll(inventoryManager.getLowStockAlerts());
-        alerts.addAll(inventoryManager.getExpiryAlerts());
+        alerts.addAll(inventoryManager.getExpiryAlerts(expiryWarningDays));
 
         Set<String> activeNotificationIds = new HashSet<>();
 
