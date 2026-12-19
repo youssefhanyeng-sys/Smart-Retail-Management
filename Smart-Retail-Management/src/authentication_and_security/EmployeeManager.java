@@ -7,6 +7,8 @@ import business_errors.BusinessException.BusinessCode;
 import persistence.AppState;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import util.IdGenerator.Category;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -75,6 +77,41 @@ public final class EmployeeManager {
             if (employee.getUsername().equals(candidate.getUsername())) {
                 throw new BusinessException(BusinessCode.DUPLICATE_ACCOUNT);
             }
+        }
+    }
+
+    public enum Role {
+        OWNER, MANAGER, CASHIER, BARISTA
+    }
+
+    public Employee createEmployee(
+            Employee actor, Role role, String fullName, String phone, String email,
+            String username, BigDecimal salary, LocalDate hireDate, char[] password) {
+        try {
+            synchronized (state) {
+                Employee account = authentication().authorize(state, actor, Permission.MANAGE_EMPLOYEES);
+                if (role == null) {
+                    throw new BusinessException(BusinessCode.INVALID_INPUT);
+                }
+                if (!(account instanceof Owner) && (role == Role.OWNER || role == Role.MANAGER)) {
+                    throw new BusinessException(BusinessCode.ACCESS_DENIED);
+                }
+                BigDecimal checkedSalary = BusinessException.validateAmount(salary);
+                if (!account.hasPermission(Permission.MANAGE_SALARIES) && checkedSalary.signum() != 0) {
+                    throw new BusinessException(BusinessCode.ACCESS_DENIED);
+                }
+                String id = Integer.toString(state.nextId(Category.EMPLOYEE));
+                Employee employee = switch (role) {
+                    case OWNER -> new Owner(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                    case MANAGER -> new Manager(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                    case CASHIER -> new Cashier(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                    case BARISTA -> new Barista(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                };
+                addEmployee(actor, employee);
+                return employee;
+            }
+        } finally {
+            Password.clear(password);
         }
     }
 
