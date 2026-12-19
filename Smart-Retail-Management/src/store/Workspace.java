@@ -239,6 +239,15 @@ final class Workspace {
         data.reserveIds(ids.snapshot());
     }
 
+    /** The shop's active points reward (one point's money value), or null. */
+    DiscountPolicy pointsReward() {
+        java.time.LocalDate today = java.time.LocalDate.now(clock);
+        return data.getDiscounts().stream()
+                .filter(p -> p.isActive() && p.getType() == discount.DiscountType.LOYALTY_REWARD)
+                .filter(p -> !p.getValidFrom().isAfter(today) && !p.getValidTo().isBefore(today))
+                .findFirst().orElse(null);
+    }
+
     /** Active discount policies a cashier can pick today. */
     List<DiscountPolicy> activePolicies() {
         return data.getDiscounts().stream().filter(DiscountPolicy::isActive).toList();

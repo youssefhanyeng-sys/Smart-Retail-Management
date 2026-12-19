@@ -30,6 +30,7 @@ public final class Cart {
     private int tableNumber;
     private int customerId;
     private int discountPolicyId;
+    private int pointsToRedeem;
 
     public void add(Line line) {
         lines.add(java.util.Objects.requireNonNull(line));
@@ -75,12 +76,22 @@ public final class Cart {
     /** The registered customer for loyalty points, or 0 for a walk-in guest. */
     public int getCustomerId() { return customerId; }
 
-    public void setCustomerId(int id) { customerId = Math.max(0, id); }
+    /** Changing the customer forgets points chosen for the previous one. */
+    public void setCustomerId(int id) {
+        int next = Math.max(0, id);
+        if (next != customerId) pointsToRedeem = 0;
+        customerId = next;
+    }
 
     /** The chosen discount policy, or 0 for none. */
     public int getDiscountPolicyId() { return discountPolicyId; }
 
     public void setDiscountPolicyId(int id) { discountPolicyId = Math.max(0, id); }
+
+    /** Loyalty points the customer spends on this order, or 0. One discount per order. */
+    public int getPointsToRedeem() { return pointsToRedeem; }
+
+    public void setPointsToRedeem(int points) { pointsToRedeem = Math.max(0, points); }
 
     public void clear() {
         lines.clear();
@@ -89,5 +100,6 @@ public final class Cart {
         tableNumber = 0;
         customerId = 0;
         discountPolicyId = 0;
+        pointsToRedeem = 0;
     }
 }
