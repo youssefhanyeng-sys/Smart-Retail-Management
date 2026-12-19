@@ -89,6 +89,21 @@ public final class OfficeWindowTest {
             check(saved.getSuppliers().stream().anyMatch(s -> s.getPhone().equals("0223335555")), "Edit saved");
             check(saved.getSuppliers().stream().anyMatch(s -> s.getCompanyName().equals("Nile Dairy") && !s.isActive()),
                     "Deactivation saved");
+            signIn("owner");
+            SwingUtilities.invokeAndWait(() -> {
+                frame.showScreen("settings");
+                SettingsScreen settings = find(frame, SettingsScreen.class).getFirst();
+                check(settings.pointValue.getText().equals("0.50"), "Point value shown: " + settings.pointValue.getText());
+                settings.pointValue.setText("0.75");
+                settings.savePointValue();
+                check(settings.status.getText().startsWith("Point value saved"), "Saved: " + settings.status.getText());
+                settings.pointValue.setText("-1");
+                settings.savePointValue();
+                check(!settings.status.getText().startsWith("Point value saved"), "Negative value refused");
+                click(frame, "Sign out");
+            });
+            var owner = store.login("owner", pw.clone());
+            check(store.catalog(owner).pointValue().compareTo(new BigDecimal("0.75")) == 0, "Till uses the new value");
             signIn("cashier");
             SwingUtilities.invokeAndWait(() -> {
                 check(card("POS").isVisible(), "Cashier still lands on the till");

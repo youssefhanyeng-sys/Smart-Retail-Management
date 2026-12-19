@@ -222,3 +222,14 @@ java -cp "out;lib/flatlaf-3.8.jar" App --gui --demo
 - `--demo` (with or without `--gui`): the same app on a separate `demo-data` folder, filled with a sample coffee shop the first time. Sign in as `owner`, `manager`, `cashier` or `barista`, password `demo1234`. Delete `demo-data` to start the sample again.
 - FlatLaf gives the window its modern look. Without the jar on the class path the app still runs, in the system look.
 - Tests are classes ending in `Test` with a `main` method; run them with `java -ea`.
+
+### Using the desktop window
+
+Sign in on **Staff sign in**. Owners and managers land on **Today**, cashiers on the **Till** and baristas on the **Kitchen** board. The left bar only shows the screens the role can use (see [docs/GUI and store UML.md](Smart-Retail-Management/docs/GUI%20and%20store%20UML.md)).
+
+- **Till**: open your shift first (cash in the drawer and your password). Add items, pick takeaway or dine in with a table, find or register the customer, and choose one discount or the customer's loyalty points. A discount that needs approval asks a manager to sign in at payment.
+- **Receipts**: find a receipt by number or customer name, then print it, save a text copy or refund lines with a manager's approval.
+- **My shift**: see what the drawer should hold and close the shift with the counted cash.
+- **Today, Reports, Suppliers, Staff shifts, Shop details**: the back office. Reports has the sales-by-day chart, the profit and loss statement, best sellers and expenses. Shop details also sets what one loyalty point is worth.
+- Escape closes a dialog without doing anything; Enter confirms.
+
