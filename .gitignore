@@ -19,3 +19,8 @@ dist/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# IDE build output and local run folders
+/out/
+/Smart-Retail-Management/bin/
+demo-data/
