@@ -458,6 +458,41 @@ public final class BackOffice {
         });
     }
 
+    /** Changes a supplier's name and contact details; the supplier stays active. */
+    public SupplierView updateSupplier(StaffSession session, String supplierId, String companyName,
+                                       String contactPerson, String phone, String email, String address)
+            throws IOException {
+        return state.update(data -> {
+            Employee actor = LiveStore.resolve(data, session, MANAGE_SUPPLIERS);
+            Workspace work = new Workspace(data, actor, clock);
+            Supplier saved = work.suppliers.findSupplier(supplierId);
+            if (!saved.isActive()) throw new IllegalStateException("This supplier is inactive.");
+            work.suppliers.updateSupplier(actor, new Supplier(supplierId, companyName, contactPerson,
+                    phone, email, address, saved.getNotes()));
+            Supplier updated = work.suppliers.findSupplier(supplierId);
+            return new SupplierView(updated.getSupplierId(), updated.getCompanyName(), updated.getContactPerson(),
+                    updated.getPhone(), updated.getEmail(), updated.getAddress(), updated.isActive());
+        });
+    }
+
+    /** A delivery from a supplier: what the invoice came to and what was paid. */
+    public record DeliveryView(int id, LocalDate received, String invoice, int lines, BigDecimal total,
+                               BigDecimal paid) { }
+
+    /** A supplier's deliveries, newest first. */
+    public List<DeliveryView> deliveries(StaffSession session, String supplierId) {
+        AppState data = state.getCurrentState();
+        LiveStore.resolve(data, session, MANAGE_SUPPLIERS, RECORD_PURCHASE);
+        return data.getTransactions().stream()
+                .filter(t -> t instanceof transaction.purchase.Purchase p && p.getSupplierId().equals(supplierId))
+                .map(t -> (transaction.purchase.Purchase) t)
+                .sorted(Comparator.comparing(transaction.purchase.Purchase::getReceivedDate)
+                        .thenComparingInt(transaction.purchase.Purchase::getTransactionId).reversed())
+                .map(p -> new DeliveryView(p.getTransactionId(), p.getReceivedDate(), p.getInvoiceNumber(),
+                        p.getItems().size(), p.getTotal(), p.getAmountPaid()))
+                .toList();
+    }
+
     /** Suppliers are deactivated, never deleted, so old deliveries keep their supplier. */
     public void deactivateSupplier(StaffSession session, String supplierId) throws IOException {
         state.update(data -> {

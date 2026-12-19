@@ -60,7 +60,7 @@ public final class ReportsWindowTest {
             SwingUtilities.invokeAndWait(() -> {
                 frame.showScreen("reports");
                 check(!card("REPORTS").isVisible(), "Cashier kept out of reports");
-                check(find(frame, JButton.class).stream().noneMatch(b -> "Reports".equals(b.getText()) && b.isVisible()),
+                check(find(frame, JButton.class).stream().noneMatch(b -> "Reports".equals(b.getText()) && b.isShowing()),
                         "No Reports link for a cashier");
                 click(frame, "Sign out");
             });
