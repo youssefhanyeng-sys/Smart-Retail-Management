@@ -113,7 +113,7 @@ public class StaffConsoleTest {
                 "Received 10 pcs of Croissants", "Added Pastries | Croissant | 40.00 EGP",
                 "Added Hot drinks | Espresso | Single 40.00 EGP", "Menu | Hot drinks | Espresso",
                 "Added Lina Cashier (Cashier). They sign in as lina", "Signed in as Lina Cashier (Cashier)",
-                "1 New sale | 2 Receipts | 3 Kitchen queue | 4 Refund | 0 Sign out", "Bean There",
+                "1 New sale | 2 Receipts | 3 Kitchen queue | 4 Refund | 9 My shift | 0 Sign out", "Bean There",
                 "Total: 45.60 EGP", "Select a listed option");
         AppState saved = new FileDataStore(data).load();
         check(saved.getProducts().size() == 2 && saved.getEmployees().size() == 2

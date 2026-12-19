@@ -71,7 +71,9 @@ public class TableManagementScreen extends ManagementScreen {
         buttonPanel.add(openCamera);
         var header = new JPanel(new BorderLayout(12, 0));
         header.add(heading, BorderLayout.CENTER);
-        if (cameraControls) header.add(buttonPanel, BorderLayout.EAST);
+        // The camera helper is a macOS app bundle; other systems cannot open it.
+        boolean mac = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
+        if (cameraControls && mac) header.add(buttonPanel, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
 
         JTable table = new JTable(model);
