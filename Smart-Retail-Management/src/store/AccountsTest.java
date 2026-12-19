@@ -89,7 +89,15 @@ public final class AccountsTest {
         StaffSession barista = store.login("barista", pw.clone());
         store.advanceTicket(barista, ticket, null);
         store.advanceTicket(barista, ticket, null);
+        check(store.alerts(cashier).stream().anyMatch(a -> a.getType() == notification.NotificationType.ORDER_READY
+                && a.getMessage().contains("Laila")), "Ready order alert");
+        check(store.alerts(manager).stream().anyMatch(a -> a.getType() == notification.NotificationType.EXPIRING_SOON
+                && a.getMessage().startsWith("Croissants")), "Expiry alert names the item");
+        check(store.alerts(barista).stream().noneMatch(a -> a.getType() == notification.NotificationType.EXPIRING_SOON),
+                "Baristas do not get stock alerts");
         store.advanceTicket(cashier, ticket, null);
+        check(store.alerts(cashier).stream().noneMatch(a -> a.getType() == notification.NotificationType.ORDER_READY),
+                "Alert gone after hand-over");
         var sale = store.findSale(cashier, receipt.getReceiptNumber());
         int croissantLine = sale.lines().stream().filter(l -> l.description().startsWith("Butter croissant"))
                 .findFirst().orElseThrow().saleLineId();

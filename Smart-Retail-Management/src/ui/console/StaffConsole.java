@@ -85,7 +85,8 @@ public final class StaffConsole {
                     continue;
                 }
                 store.createOwner(name, phone, email, username, password);
-                System.out.println("Owner account created. Sign in with " + username.strip() + ".");
+                System.out.println("Owner account created. Sign in with " + username.strip()
+                        + ", then choose 7 Shop details to set the store name printed on receipts.");
                 return;
             } catch (BusinessException invalid) {
                 System.out.println("Check the name, phone, email (name@example.com) and username.");
@@ -109,8 +110,18 @@ public final class StaffConsole {
             return;
         }
         System.out.println("Signed in as " + session + ".");
+        printAlerts(session);
         staffMenu(session);
         System.out.println("Signed out.");
+    }
+
+    private void printAlerts(StaffSession session) {
+        var alerts = store.alerts(session);
+        if (alerts.isEmpty()) return;
+        System.out.println("Alerts (" + alerts.size() + "):");
+        alerts.stream().limit(10).forEach(a -> System.out.println("  " + a.getPriority() + " | " + a.getTitle()
+                + " | " + a.getMessage()));
+        if (alerts.size() > 10) System.out.println("  ...and " + (alerts.size() - 10) + " more.");
     }
 
     private void staffMenu(StaffSession session) {
