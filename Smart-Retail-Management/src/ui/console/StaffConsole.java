@@ -395,12 +395,25 @@ public final class StaffConsole {
     /** Hides typing in a real terminal. Piped input, as in tests, is read as a line. */
     static char[] secret(String prompt) {
         Console console = System.console();
-        if (console != null && console.isTerminal()) {
+        if (isTerminal(console)) {
             char[] typed = console.readPassword(prompt);
             if (typed == null) throw new NoSuchElementException();
             return typed;
         }
         return read(prompt).toCharArray();
+    }
+
+    /**
+     * Java 22 added Console.isTerminal(); on Java 21 System.console() is already null
+     * unless both input and output are a terminal. Reflection keeps the project on Java 21.
+     */
+    private static boolean isTerminal(Console console) {
+        if (console == null) return false;
+        try {
+            return (Boolean) Console.class.getMethod("isTerminal").invoke(console);
+        } catch (ReflectiveOperationException olderJava) {
+            return true;
+        }
     }
 
     static int number(String prompt) {
