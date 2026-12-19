@@ -94,8 +94,7 @@ public final class LoginScreen extends JPanel {
                     String role = get();
                     clearFields();
                     Screen landing = switch (role) {
-                        case "OWNER" -> Screen.OWNER;
-                        case "MANAGER" -> Screen.REPORTS;
+                        case "OWNER", "MANAGER" -> Screen.TODAY;
                         case "CASHIER" -> Screen.POS;
                         case "BARISTA" -> Screen.KITCHEN;
                         default -> Screen.HOME;

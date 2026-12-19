@@ -34,6 +34,7 @@ public final class CustomizationDialog extends JDialog {
     CustomizationDialog(Component parent, Product product, String currency, AddLine addLine) {
         super(SwingUtilities.getWindowAncestor(parent), product.getName(), ModalityType.APPLICATION_MODAL);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        Keys.closeOnEscape(this);
         JPanel fields = new JPanel(new GridLayout(0, 2, 12, 10));
         fields.setBorder(new EmptyBorder(20, 20, 10, 20));
         List<DrinkVariant> variants = product instanceof MenuItem drink ? drink.getAvailableVariants() : List.of();
