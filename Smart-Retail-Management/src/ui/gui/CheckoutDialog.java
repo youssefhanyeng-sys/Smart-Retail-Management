@@ -41,6 +41,7 @@ public final class CheckoutDialog extends JDialog {
         this.currency = currency;
         this.needsApproval = needsApproval;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        Keys.closeOnEscape(this);
         JPanel panel = new JPanel(new BorderLayout(0, 14));
         panel.setBorder(new EmptyBorder(20, 20, 20, 20));
         setContentPane(panel);
