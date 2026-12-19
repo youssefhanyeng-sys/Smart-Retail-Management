@@ -140,6 +140,9 @@ final class Workspace {
             public boolean activeCustomer(int customerId) {
                 return data.getCustomers().stream().anyMatch(c -> c.getCustomerId() == customerId && c.getActive());
             }
+            public LocalDateTime now() {
+                return LocalDateTime.now(clock);
+            }
         }, ids, menu, inventory, discounts, kitchen, new ReceiptService(), settings.getTaxRate().movePointRight(2));
         returns = new ReturnService(new ReturnService.Context() {
             public Sale findSale(int saleId) {
