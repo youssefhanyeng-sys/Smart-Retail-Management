@@ -31,7 +31,7 @@ public final class SampleData {
               cashier  - Cashier, sells and refunds with approval
               barista  - Barista, kitchen board""";
 
-    static final String PASSWORD = "demo1234";
+    public static final String PASSWORD = "demo1234";
 
     private SampleData() { }
 

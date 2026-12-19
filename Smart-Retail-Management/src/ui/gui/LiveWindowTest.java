@@ -57,6 +57,7 @@ public final class LiveWindowTest {
                 check(visible("POS"), "Cashier reached the kitchen board");
                 LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
                 till.receiptViewer = printed::set;
+                till.openShift(SECRET.toCharArray(), new BigDecimal("100"));
                 till.addLine(new Cart.Line("10", "L", Map.of("shot", 1), 1, "No sugar"));
                 till.addLine(new Cart.Line("11", null, Map.of(), 1, ""));
                 check(labels(card("POS")).stream().anyMatch(t -> t.contains("Total") && t.contains("114.00")),
