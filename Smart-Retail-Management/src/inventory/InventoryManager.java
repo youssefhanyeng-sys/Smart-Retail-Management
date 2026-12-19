@@ -1378,7 +1378,9 @@ public final class InventoryManager {
                             batch.getStockId(),
                             batch.getBatchId(),
                             type,
-                            "Expiry date: " + expiry,
+                            find(batch.getStockId()).getName() + " lot " + batch.getBatchId() + ": "
+                                    + batch.getRemainingQuantity().stripTrailingZeros().toPlainString()
+                                    + (batch.isExpired(today) ? " expired on " : " expires on ") + expiry,
                             LocalDateTime.now(clock)
                     )
             );
