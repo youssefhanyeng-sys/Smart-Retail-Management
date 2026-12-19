@@ -19,6 +19,8 @@ import product.Product;
 import product.Recipe;
 import product.RecipeItem;
 import product.UnitProduct;
+import supplier.Supplier;
+import transaction.purchase.PurchaseItem;
 import util.IdGenerator;
 
 import java.io.IOException;
@@ -290,32 +292,138 @@ public final class BackOffice {
     }
 
     /**
-     * Records a delivery as a new batch: quantity in the item's base unit and the cost of one
-     * base unit (for example the price of one gram). Perishable items need an expiry date.
+     * Records a one-item delivery from a supplier, paid in full. Quantity is in the item's
+     * base unit and unit cost is the price of one base unit (for example one gram).
+     * Perishable items need an expiry date.
      */
-    public void receiveStock(StaffSession session, String stockId, BigDecimal quantity, BigDecimal unitCost,
-                             LocalDate expiry, String note) throws IOException {
+    public void receiveStock(StaffSession session, String supplierId, String invoiceNumber, String stockId,
+                             BigDecimal quantity, BigDecimal unitCost, LocalDate expiry) throws IOException {
         if (quantity == null || quantity.signum() <= 0)
             throw new IllegalArgumentException("Quantity: enter more than 0.");
         if (unitCost == null || unitCost.signum() < 0)
             throw new IllegalArgumentException("Unit cost: enter 0 or more.");
+        receiveDelivery(session, supplierId, invoiceNumber,
+                List.of(new DeliveryLine(stockId, quantity, unitCost, expiry)), null, "");
+    }
+
+    /** One line of a supplier delivery, in the stock item's base unit. */
+    public record DeliveryLine(String stockId, BigDecimal quantity, BigDecimal unitCost, LocalDate expiry) { }
+
+    /**
+     * Records a supplier delivery through Moaz's PurchaseService: one purchase transaction,
+     * one new lot and one PURCHASE movement per line. {@code amountPaid} null means paid in full.
+     */
+    public int receiveDelivery(StaffSession session, String supplierId, String invoiceNumber,
+                               List<DeliveryLine> lines, BigDecimal amountPaid, String paymentReference)
+            throws IOException {
+        if (supplierId == null || supplierId.isBlank()) throw new IllegalArgumentException("Supplier: choose one.");
+        String invoice = require(invoiceNumber, "Invoice number");
+        if (lines == null || lines.isEmpty()) throw new IllegalArgumentException("Add at least one item.");
+        return state.update(data -> {
+            Employee actor = LiveStore.resolve(data, session, RECORD_PURCHASE);
+            Workspace work = new Workspace(data, actor, clock);
+            LocalDate today = LocalDate.now(clock);
+            List<PurchaseItem> items = new ArrayList<>();
+            for (DeliveryLine line : lines) {
+                StockItem item = data.getStockItems().stream().filter(s -> s.getStockId().equals(line.stockId()))
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException("Choose a stock item."));
+                if (line.quantity() == null || line.quantity().signum() <= 0)
+                    throw new IllegalArgumentException("Quantity: enter more than 0.");
+                if (item.getBaseUnit() == MeasurementUnit.PIECE && fractional(line.quantity()))
+                    throw new IllegalArgumentException("Quantity: pieces must be a whole number.");
+                if (item.isPerishable() && line.expiry() == null)
+                    throw new IllegalArgumentException("Expiry date: " + item.getName() + " is perishable.");
+                if (line.expiry() != null && line.expiry().isBefore(today))
+                    throw new IllegalArgumentException("Expiry date: this date has already passed.");
+                items.add(new PurchaseItem(item.getStockId(), line.quantity(), line.unitCost(), line.expiry()));
+            }
+            BigDecimal total = items.stream().map(PurchaseItem::calculateSubtotal)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            int shift = work.openShiftId(actor);
+            var purchase = work.purchases.receivePurchase(actor, supplierId, invoice, today, items,
+                    amountPaid == null ? total : amountPaid, paymentReference,
+                    shift > 0 ? Integer.toString(shift) : null);
+            work.writeBack();
+            return purchase.getTransactionId();
+        });
+    }
+
+    /**
+     * Throws stock away (spilled milk, expired pastries). Takes from the lots that expire
+     * first and records one waste adjustment per lot, valued at that lot's cost.
+     */
+    public void recordWaste(StaffSession session, String stockId, BigDecimal quantity, String reason)
+            throws IOException {
+        if (quantity == null || quantity.signum() <= 0)
+            throw new IllegalArgumentException("Quantity: enter more than 0.");
+        String why = require(reason, "Reason");
         state.update(data -> {
-            Employee actor = LiveStore.resolve(data, session, MANAGE_INVENTORY, RECORD_PURCHASE);
+            Employee actor = LiveStore.resolve(data, session, MANAGE_INVENTORY);
+            Workspace work = new Workspace(data, actor, clock);
             StockItem item = data.getStockItems().stream().filter(s -> s.getStockId().equals(stockId))
                     .findFirst().orElseThrow(() -> new IllegalArgumentException("Choose a stock item."));
             if (item.getBaseUnit() == MeasurementUnit.PIECE && fractional(quantity))
                 throw new IllegalArgumentException("Quantity: pieces must be a whole number.");
-            LocalDate today = LocalDate.now(clock);
-            if (item.isPerishable() && expiry == null)
-                throw new IllegalArgumentException("Expiry date: " + item.getName() + " is perishable.");
-            if (expiry != null && expiry.isBefore(today))
-                throw new IllegalArgumentException("Expiry date: this date has already passed.");
-            String batchId = Integer.toString(data.nextId(IdGenerator.Category.STOCK_BATCH));
-            data.addBatch(new StockBatch(batchId, item.getStockId(), null, quantity, unitCost, today, expiry));
-            data.addStockMovement(new StockMovement(
-                    Integer.toString(data.nextId(IdGenerator.Category.STOCK_MOVEMENT)), batchId, null, null,
-                    actor.getEmployeeId(), MovementType.PURCHASE, quantity, unitCost, LocalDateTime.now(clock),
-                    note == null || note.isBlank() ? "Delivery" : note.strip()));
+            List<StockBatch> lots = work.inventory.getBatches().stream()
+                    .filter(b -> b.getStockId().equals(stockId) && b.getRemainingQuantity().signum() > 0)
+                    .sorted(Comparator.comparing((StockBatch b) -> b.getExpiryDate() == null
+                                    ? LocalDate.MAX : b.getExpiryDate())
+                            .thenComparing(StockBatch::getReceivedDate))
+                    .toList();
+            BigDecimal onHand = lots.stream().map(StockBatch::getRemainingQuantity)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (onHand.compareTo(quantity) < 0)
+                throw new IllegalArgumentException("Quantity: only " + onHand.toPlainString() + " "
+                        + unitLabel(item.getBaseUnit()) + " in stock.");
+            BigDecimal left = quantity;
+            for (StockBatch lot : lots) {
+                if (left.signum() == 0) break;
+                BigDecimal take = left.min(lot.getRemainingQuantity());
+                data.addTransaction(work.inventory.recordAdjustment(actor, stockId, lot.getBatchId(),
+                        take.negate(), why, MovementType.WASTE));
+                left = left.subtract(take);
+            }
+            work.writeBack();
+            return null;
+        });
+    }
+
+    // ================= SUPPLIERS =================
+
+    public record SupplierView(String id, String name, String contact, String phone, String email,
+                               String address, boolean active) {
+        @Override public String toString() { return name; }
+    }
+
+    public List<SupplierView> suppliers(StaffSession session) {
+        AppState data = state.getCurrentState();
+        LiveStore.resolve(data, session, MANAGE_SUPPLIERS, RECORD_PURCHASE);
+        return data.getSuppliers().stream()
+                .sorted(Comparator.comparing((Supplier s) -> !s.isActive())
+                        .thenComparing(Supplier::getCompanyName, String.CASE_INSENSITIVE_ORDER))
+                .map(s -> new SupplierView(s.getSupplierId(), s.getCompanyName(), s.getContactPerson(),
+                        s.getPhone(), s.getEmail(), s.getAddress(), s.isActive()))
+                .toList();
+    }
+
+    public SupplierView addSupplier(StaffSession session, String companyName, String contactPerson, String phone,
+                                    String email, String address) throws IOException {
+        return state.update(data -> {
+            Employee actor = LiveStore.resolve(data, session, MANAGE_SUPPLIERS);
+            Workspace work = new Workspace(data, actor, clock);
+            Supplier added = work.suppliers.createSupplier(actor, work.ids, companyName, contactPerson,
+                    phone, email, address, "");
+            work.writeBack();
+            return new SupplierView(added.getSupplierId(), added.getCompanyName(), added.getContactPerson(),
+                    added.getPhone(), added.getEmail(), added.getAddress(), true);
+        });
+    }
+
+    /** Suppliers are deactivated, never deleted, so old deliveries keep their supplier. */
+    public void deactivateSupplier(StaffSession session, String supplierId) throws IOException {
+        state.update(data -> {
+            Employee actor = LiveStore.resolve(data, session, MANAGE_SUPPLIERS);
+            new Workspace(data, actor, clock).suppliers.removeSupplier(actor, supplierId);
             return null;
         });
     }

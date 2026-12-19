@@ -8,6 +8,14 @@ public class CashPayment implements PaymentMethod {
 
     private final BigDecimal cashReceived;
 
+    /** Reads cash typed at a till: digits with up to two decimal places. */
+    public static CashPayment parse(String input) {
+        String amount = input == null ? "" : input.strip();
+        if (!amount.matches("[0-9]{1,12}([.][0-9]{1,2})?"))
+            throw new NumberFormatException("Enter cash with up to two decimal places.");
+        return new CashPayment(new BigDecimal(amount));
+    }
+
     public CashPayment(BigDecimal cashReceived) {
 
         if (cashReceived == null || cashReceived.signum() < 0) {

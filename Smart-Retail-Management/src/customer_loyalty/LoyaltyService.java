@@ -1,84 +1,61 @@
-
 package customer_loyalty;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
-
+import persistence.AppState;
+import transaction.returns.Return;
+import transaction.returns.ReturnItem;
 import transaction.sale.Sale;
-
 import util.IdGenerator;
 import util.IdGenerator.Category;
 
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Objects;
+
+/**
+ * Loyalty accounts and points. Accounts and every points movement are kept in the
+ * shop's AppState, so earning and refund reversals are saved with the sale or refund.
+ * One point is earned per 10 of net spend, before tax.
+ */
 public class LoyaltyService {
 
     private static final BigDecimal SPEND_PER_POINT = BigDecimal.TEN;
 
+    private final AppState state;
     private final CustomerManager customerManager;
     private final IdGenerator idGenerator;
+    private final Clock clock;
 
-    private final Map<Integer, LoyaltyAccount> accounts =
-            new HashMap<>();
-
-    private final Map<Integer, LoyaltyMovement> earningsBySaleId =
-            new LinkedHashMap<>();
-
-    public LoyaltyService(
-            CustomerManager customerManager,
-            IdGenerator idGenerator
-    ) {
-
-        this.customerManager = Objects.requireNonNull(
-                customerManager, "Customer manager is required"
-        );
-
-        this.idGenerator = Objects.requireNonNull(
-                idGenerator, "ID Generator is required"
-        );
+    public LoyaltyService(AppState state, CustomerManager customerManager, IdGenerator idGenerator, Clock clock) {
+        this.state = Objects.requireNonNull(state, "Shop state is required");
+        this.customerManager = Objects.requireNonNull(customerManager, "Customer manager is required");
+        this.idGenerator = Objects.requireNonNull(idGenerator, "ID Generator is required");
+        this.clock = Objects.requireNonNull(clock, "Clock is required");
     }
 
     public synchronized LoyaltyAccount enrollCustomer(int customerId) {
-
         Customer customer = customerManager.findById(customerId);
-
         if (!customer.getActive()) {
-            throw new IllegalArgumentException(
-                    "Only active customers can enroll in loyalty"
-            );
+            throw new IllegalArgumentException("Only active customers can enroll in loyalty");
         }
-
-        int registeredId = customer.getCustomerId();
-
-        LoyaltyAccount existing = accounts.get(registeredId);
-
+        LoyaltyAccount existing = account(customer.getCustomerId());
         if (existing != null) {
             return existing;
         }
-
-        LoyaltyAccount newAccount = new LoyaltyAccount(
-                registeredId, LocalDate.now()
-        );
-
-        accounts.put(registeredId, newAccount);
-
-        return newAccount;
+        LoyaltyAccount created = new LoyaltyAccount(customer.getCustomerId(), LocalDate.now(clock));
+        state.addLoyaltyAccount(created);
+        return created;
     }
 
+    /** The customer's account, or null when they have not enrolled. */
     public synchronized LoyaltyAccount findAccount(int customerId) {
-
-        Customer customer = customerManager.findById(customerId);
-
-        int registeredId = customer.getCustomerId();
-
-        return accounts.get(registeredId);
+        return account(customerManager.findById(customerId).getCustomerId());
     }
 
     public synchronized boolean earnedOnSale(int saleId) {
-        return earningsBySaleId.containsKey(saleId);
+        return state.getLoyaltyMovements().stream()
+                .anyMatch(m -> m.getTransactionId() == saleId && m.getPointsChange() > 0);
     }
 
     public boolean isActiveCustomer(int customerId) {
@@ -90,48 +67,73 @@ public class LoyaltyService {
     }
 
     public int calculateEarnedPointsForSpend(BigDecimal netSpend) {
-        return netSpend
-                .max(BigDecimal.ZERO)
-                .divideToIntegralValue(SPEND_PER_POINT)
-                .intValueExact();
+        return netSpend.max(BigDecimal.ZERO).divideToIntegralValue(SPEND_PER_POINT).intValueExact();
     }
 
+    /** Awards points once per sale to an enrolled, active customer. Guests earn nothing. */
     public synchronized void awardPoints(Sale sale) {
-
         int saleId = sale.getTransactionId();
         int customerId = sale.getCustomerId();
-
-        LoyaltyAccount account = accounts.get(customerId);
-
-        if (account == null || earningsBySaleId.containsKey(saleId)) {
+        LoyaltyAccount account = customerId <= 0 ? null : account(customerId);
+        if (account == null || earnedOnSale(saleId) || !customerManager.findById(customerId).getActive()) {
             return;
         }
-
-        if (!customerManager.findById(customerId).getActive()) {
-            return;
-        }
-
         int points = calculateEarnedPoints(sale);
-
         if (points == 0) {
             return;
         }
-
-        int movementId = idGenerator.nextId(
-                Category.LOYALTY_MOVEMENT
-        );
-
-        LoyaltyMovement movement = new LoyaltyMovement(
-                movementId,
-                customerId,
-                saleId,
-                points,
-                "Points earned on sale",
-                LocalDateTime.now()
-        );
-
         account.addPoints(points);
+        state.addLoyaltyMovement(new LoyaltyMovement(idGenerator.nextId(Category.LOYALTY_MOVEMENT),
+                customerId, saleId, points, "Points earned on sale", LocalDateTime.now(clock)));
+    }
 
-        earningsBySaleId.put(saleId, movement);
+    /**
+     * Takes back the points a refunded amount had earned. The customer never loses more
+     * than the sale earned in total, nor more than their current balance.
+     */
+    public synchronized void adjustPointsForReturn(Return refund, Sale sale) {
+        if (refund.getOriginalSaleId() != sale.getTransactionId()) {
+            throw new IllegalArgumentException("The refund does not belong to this sale");
+        }
+        int customerId = sale.getCustomerId();
+        LoyaltyAccount account = customerId <= 0 ? null : account(customerId);
+        if (account == null) {
+            return;
+        }
+        int earned = 0;
+        int reversed = 0;
+        for (LoyaltyMovement movement : state.getLoyaltyMovements()) {
+            if (movement.getCustomerId() != customerId) continue;
+            if (movement.getTransactionId() == sale.getTransactionId() && movement.getPointsChange() > 0) {
+                earned += movement.getPointsChange();
+            } else if (movement.getPointsChange() < 0 && isRefundOf(movement.getTransactionId(), sale)) {
+                reversed -= movement.getPointsChange();
+            }
+        }
+        BigDecimal refundedNet = BigDecimal.ZERO;
+        for (ReturnItem item : refund.getItems()) {
+            refundedNet = refundedNet.add(item.getRefundAmountBeforeTax());
+        }
+        int points = Math.min(calculateEarnedPointsForSpend(refundedNet), earned - reversed);
+        points = Math.min(points, account.getPointsBalance());
+        if (points <= 0) {
+            return;
+        }
+        account.redeemPoints(points);
+        state.addLoyaltyMovement(new LoyaltyMovement(idGenerator.nextId(Category.LOYALTY_MOVEMENT),
+                customerId, refund.getTransactionId(), -points, "Points reversed by refund",
+                LocalDateTime.now(clock)));
+    }
+
+    private boolean isRefundOf(int transactionId, Sale sale) {
+        return state.getTransactions().stream().anyMatch(t -> t instanceof Return r
+                && r.getTransactionId() == transactionId && r.getOriginalSaleId() == sale.getTransactionId());
+    }
+
+    private LoyaltyAccount account(int customerId) {
+        for (LoyaltyAccount account : state.getLoyaltyAccounts()) {
+            if (account.getCustomerId() == customerId) return account;
+        }
+        return null;
     }
 }

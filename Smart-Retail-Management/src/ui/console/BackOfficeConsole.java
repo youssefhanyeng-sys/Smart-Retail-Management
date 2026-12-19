@@ -140,7 +140,7 @@ final class BackOfficeConsole {
             printCatalog(session);
             String choice = read("1 Add category | 2 Add starter categories | 3 Add stock item | 4 Receive delivery"
                     + " | 5 Add item sold by the piece | 6 Add drink | 7 Change price | 8 Hide or show item"
-                    + " | 9 Remove item | 0 Back > ");
+                    + " | 9 Remove item | 10 Add supplier | 11 Record waste | 0 Back > ");
             switch (choice) {
                 case "1" -> attempt(() -> System.out.println("Added category "
                         + office.addCategory(session, read("Category name: ")) + "."));
@@ -165,6 +165,16 @@ final class BackOfficeConsole {
                     if (!yes("Remove " + item.name() + " from the menu? Old receipts keep it. (y/n): ")) return;
                     office.removeProduct(session, item.id());
                     System.out.println(item.name() + " was removed from the menu.");
+                });
+                case "10" -> attempt(() -> System.out.println("Added supplier " + office.addSupplier(session,
+                        read("Company name: "), read("Contact person (optional): "), read("Phone: "),
+                        read("Email (optional): "), read("Address (optional): ")) + "."));
+                case "11" -> attempt(() -> {
+                    StockView item = pickStock(session);
+                    BigDecimal quantity = decimal("Quantity thrown away (" + BackOffice.unitLabel(item.unit()) + "): ");
+                    office.recordWaste(session, item.id(), quantity, read("Reason: "));
+                    System.out.println("Recorded " + quantity.toPlainString() + " "
+                            + BackOffice.unitLabel(item.unit()) + " of " + item.name() + " as waste.");
                 });
                 case "0" -> { return; }
                 default -> System.out.println("Select a listed option.");
@@ -208,6 +218,11 @@ final class BackOfficeConsole {
     }
 
     private void receive(StaffSession session) throws IOException {
+        List<BackOffice.SupplierView> suppliers = office.suppliers(session).stream()
+                .filter(BackOffice.SupplierView::active).toList();
+        if (suppliers.isEmpty()) throw new IllegalArgumentException("Add a supplier first (choose 10).");
+        BackOffice.SupplierView supplier = pick(suppliers, "Supplier number: ", true);
+        String invoice = read("Invoice number: ");
         StockView item = pickStock(session);
         String label = BackOffice.unitLabel(item.unit());
         BigDecimal quantity = decimal("Quantity received (" + label + "): ");
@@ -221,7 +236,7 @@ final class BackOfficeConsole {
                 throw new IllegalArgumentException("Expiry date: use YYYY-MM-DD, for example 2027-01-31.");
             }
         }
-        office.receiveStock(session, item.id(), quantity, cost, expiry, read("Note or invoice (optional): "));
+        office.receiveStock(session, supplier.id(), invoice, item.id(), quantity, cost, expiry);
         System.out.println("Received " + quantity.toPlainString() + " " + label + " of " + item.name() + ".");
     }
 

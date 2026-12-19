@@ -102,12 +102,32 @@ public final class BackOfficeTest {
                     new BigDecimal("20"), true);
             rejects(() -> office.addStockItem(manager, "Bad", MeasurementUnit.PIECE, new BigDecimal("1.5"),
                     new BigDecimal("3"), false), "Half a piece");
-            rejects(() -> office.receiveStock(manager, milk.id(), new BigDecimal("4000"), new BigDecimal("0.03"),
-                    null, ""), "Perishable without expiry");
+            rejects(() -> office.addSupplier(cashier, "Bean Co", "", "0100", "", ""), "Cashier adds suppliers");
+            var beanCo = office.addSupplier(manager, "Bean Co", "Hany", "0100", "", "");
+            rejects(() -> office.receiveStock(manager, beanCo.id(), "INV-1", milk.id(), new BigDecimal("4000"),
+                    new BigDecimal("0.03"), null), "Perishable without expiry");
+            rejects(() -> office.receiveStock(cashier, beanCo.id(), "INV-1", beans.id(), new BigDecimal("1"),
+                    new BigDecimal("1"), null), "Cashier receives deliveries");
             LocalDate expiry = LocalDate.now().plusDays(5);
-            office.receiveStock(manager, beans.id(), new BigDecimal("1000"), new BigDecimal("0.80"), null, "Invoice 7");
-            office.receiveStock(manager, milk.id(), new BigDecimal("4000"), new BigDecimal("0.03"), expiry, "");
-            office.receiveStock(owner, croissants.id(), new BigDecimal("10"), new BigDecimal("12"), expiry, "");
+            office.receiveStock(manager, beanCo.id(), "INV-7", beans.id(), new BigDecimal("1000"),
+                    new BigDecimal("0.80"), null);
+            rejects(() -> office.receiveStock(manager, beanCo.id(), "INV-7", beans.id(), new BigDecimal("1"),
+                    new BigDecimal("1"), null), "Same invoice twice");
+            office.receiveDelivery(owner, beanCo.id(), "INV-8", List.of(
+                    new BackOffice.DeliveryLine(milk.id(), new BigDecimal("4000"), new BigDecimal("0.03"), expiry),
+                    new BackOffice.DeliveryLine(croissants.id(), new BigDecimal("10"), new BigDecimal("12"), expiry)),
+                    new BigDecimal("100"), "Cash");
+            var afterDelivery = state.getCurrentState();
+            check(afterDelivery.getTransactions().stream().filter(t -> t instanceof transaction.purchase.Purchase).count() == 2,
+                    "Deliveries saved as purchases");
+            check(afterDelivery.getSuppliers().size() == 1, "Supplier saved");
+            office.recordWaste(manager, croissants.id(), new BigDecimal("1"), "Dropped");
+            rejects(() -> office.recordWaste(manager, croissants.id(), new BigDecimal("100"), "Too much"),
+                    "Waste beyond stock");
+            check(state.getCurrentState().getTransactions().stream()
+                    .anyMatch(t -> t instanceof inventory.StockAdjustment), "Waste saved");
+            office.receiveStock(manager, beanCo.id(), "INV-9", croissants.id(), BigDecimal.ONE,
+                    new BigDecimal("12"), expiry);
             var stock = office.stock(manager);
             check(stock.stream().anyMatch(s -> s.id().equals(beans.id()) && s.onHand().compareTo(new BigDecimal("1000")) == 0)
                     && stock.stream().noneMatch(BackOffice.StockView::low), "Stock on hand");
@@ -171,7 +191,7 @@ public final class BackOfficeTest {
             check(saved.getEmployees().size() == 4 && saved.getCategories().size() == 4
                     && saved.getStockItems().size() == 3 && saved.getProducts().size() == 2
                     && saved.getCoffeeShop().getName().equals("Bean There"), "Saved to disk");
-            check(saved.getStockMovements().stream().filter(m -> m.getType() == MovementType.PURCHASE).count() == 3,
+            check(saved.getStockMovements().stream().filter(m -> m.getType() == MovementType.PURCHASE).count() == 4,
                     "Deliveries recorded");
             check(saved.validateReferences(), "Saved data is consistent");
             StaffSession reopened = new LiveStore(new StateCoordinator(new FileDataStore(folder)))

@@ -1,5 +1,9 @@
 package customer_loyalty;
 
+import persistence.AppState;
+import java.time.Clock;
+import java.util.Collection;
+
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,15 +20,38 @@ import missing_values.InputValidator;
 import util.IdGenerator;
 import util.IdGenerator.Category;
 
+/**
+ * Customer profiles. They are kept in the shop's AppState, so a registration made
+ * during a command is saved with that command.
+ */
 public class CustomerManager {
 
-    private final Map<Integer, Customer> customers = new HashMap<>();
+    private final AppState state;
     private final IdGenerator idGenerator;
+    private final Clock clock;
 
-    public CustomerManager(IdGenerator idGenerator) {
+    public CustomerManager(AppState state, IdGenerator idGenerator, Clock clock) {
+        this.state = Objects.requireNonNull(state, "Shop state is required");
         this.idGenerator = Objects.requireNonNull(
                 idGenerator, "ID Generator is required"
         );
+        this.clock = Objects.requireNonNull(clock, "Clock is required");
+    }
+
+    /** A manager over its own empty state, for unit tests and standalone demos. */
+    public CustomerManager(IdGenerator idGenerator) {
+        this(new AppState(), idGenerator, Clock.systemDefaultZone());
+    }
+
+    private Collection<Customer> customers() {
+        return state.getCustomers();
+    }
+
+    private Customer lookup(int customerId) {
+        for (Customer customer : state.getCustomers()) {
+            if (customer.getCustomerId() == customerId) return customer;
+        }
+        return null;
     }
 
     public synchronized Customer registerCustomer(
@@ -35,11 +62,11 @@ public class CustomerManager {
         ).strip();
 
         String validPhone = CustomerDuplicateChecker.check(
-                InputType.PHONE, phone, customers.values(), null
+                InputType.PHONE, phone, customers(), null
         );
 
         String validEmail = CustomerDuplicateChecker.check(
-                InputType.EMAIL, email, customers.values(), null
+                InputType.EMAIL, email, customers(), null
         );
 
         int customerId = idGenerator.nextId(Category.CUSTOMER);
@@ -49,11 +76,11 @@ public class CustomerManager {
                 validName,
                 validPhone,
                 validEmail,
-                LocalDate.now(),
+                LocalDate.now(clock),
                 true
         );
 
-        customers.put(customerId, registered);
+        state.addCustomer(registered);
         return registered;
     }
 
@@ -62,7 +89,7 @@ public class CustomerManager {
             throw new IllegalArgumentException("Invalid Customer ID");
         }
 
-        Customer found = customers.get(customerId);
+        Customer found = lookup(customerId);
 
         if (found == null) {
             throw new IllegalArgumentException(
@@ -80,7 +107,7 @@ public class CustomerManager {
 
         List<Customer> matches = new ArrayList<>();
 
-        for (Customer customer : customers.values()) {
+        for (Customer customer : customers()) {
             String fullName = customer.getFullName().toLowerCase(Locale.ROOT);
 
             if (fullName.contains(query)) {
@@ -94,7 +121,7 @@ public class CustomerManager {
     public synchronized Customer findByPhone(String phone) {
         String query = InputValidator.check(InputType.PHONE, phone);
 
-        for (Customer customer : customers.values()) {
+        for (Customer customer : customers()) {
             if (customer.getActive() && query.equals(customer.getPhone())) {
                 return customer;
             }
@@ -114,11 +141,11 @@ public class CustomerManager {
         ).strip();
 
         String validPhone = CustomerDuplicateChecker.check(
-                InputType.PHONE, phone, customers.values(), id
+                InputType.PHONE, phone, customers(), id
         );
 
         String validEmail = CustomerDuplicateChecker.check(
-                InputType.EMAIL, email, customers.values(), id
+                InputType.EMAIL, email, customers(), id
         );
 
         customer.updateName(validName);
@@ -127,7 +154,7 @@ public class CustomerManager {
     }
 
     public synchronized List<Customer> listCustomers() {
-        return List.copyOf(customers.values());
+        return List.copyOf(customers());
     }
 
     /** Check all fields under the same lock before issuing an ID or changing a record. */
@@ -139,8 +166,8 @@ public class CustomerManager {
             name = InputValidator.validate(InputType.NAME, name == null ? null : name.strip());
             phone = InputValidator.validate(InputType.PHONE, phone == null ? null : phone.strip());
             email = InputValidator.validate(InputType.EMAIL, email == null ? null : email.strip());
-            CustomerDuplicateChecker.requireUnique(InputType.PHONE, phone, customers.values(), id);
-            CustomerDuplicateChecker.requireUnique(InputType.EMAIL, email, customers.values(), id);
+            CustomerDuplicateChecker.requireUnique(InputType.PHONE, phone, customers(), id);
+            CustomerDuplicateChecker.requireUnique(InputType.EMAIL, email, customers(), id);
         } catch (Missing_anything | Duplicating_anything invalid) {
             throw new IllegalArgumentException(invalid.getMessage(), invalid);
         }
@@ -151,7 +178,7 @@ public class CustomerManager {
 
     public synchronized List<Customer> searchActive(String nameOrPhone) {
         String term = nameOrPhone.strip().toLowerCase(Locale.ROOT);
-        return customers.values().stream().filter(Customer::getActive)
+        return customers().stream().filter(Customer::getActive)
                 .filter(c -> c.getFullName().toLowerCase(Locale.ROOT).contains(term)
                         || c.getPhone().contains(term))
                 .sorted(java.util.Comparator.comparing(Customer::getFullName, String.CASE_INSENSITIVE_ORDER)

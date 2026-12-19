@@ -66,7 +66,7 @@ final class LiveRefundScreen extends JPanel {
         left.add(find, BorderLayout.NORTH);
         receipts.setCellRenderer((list, receipt, index, selected, focus) -> new DefaultListCellRenderer()
                 .getListCellRendererComponent(list, "Receipt " + receipt.getReceiptNumber() + "   "
-                        + receipt.getCustomerName() + "   " + POSScreen.money(receipt.getTotal()), index, selected, focus));
+                        + receipt.getCustomerName() + "   " + Money.money(receipt.getTotal()), index, selected, focus));
         receipts.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting() && receipts.getSelectedValue() != null)
                 runAction(() -> openReceipt(receipts.getSelectedValue().getReceiptNumber()));
@@ -131,8 +131,8 @@ final class LiveRefundScreen extends JPanel {
         }
         boolean handedOver = sale.status() == OrderStatus.COMPLETED;
         summary.setText("Receipt " + sale.receipt().getReceiptNumber() + "   •   paid "
-                + POSScreen.money(sale.receipt().getTotal()) + " " + sale.receipt().getCurrency() + " by "
-                + sale.paymentMethod() + "   •   refunded " + POSScreen.money(sale.refunded())
+                + Money.money(sale.receipt().getTotal()) + " " + sale.receipt().getCurrency() + " by "
+                + sale.paymentMethod() + "   •   refunded " + Money.money(sale.refunded())
                 + (handedOver ? "" : "   •   hand the order over before refunding"));
         review.setEnabled(handedOver);
     }
@@ -170,7 +170,7 @@ final class LiveRefundScreen extends JPanel {
             throw new IllegalStateException("Could not save the refund. Nothing was recorded; check the data folder.");
         }
         openReceipt(quote.receiptNumber());
-        controller.showError("Refunded " + POSScreen.money(refund.getTotal()) + " " + sale.receipt().getCurrency()
+        controller.showError("Refunded " + Money.money(refund.getTotal()) + " " + sale.receipt().getCurrency()
                 + " on receipt " + quote.receiptNumber() + ".");
     }
 
@@ -179,7 +179,7 @@ final class LiveRefundScreen extends JPanel {
         JPasswordField password = new JPasswordField(16);
         JCheckBox terminal = new JCheckBox("Refund approved on the payment terminal");
         JPanel form = new JPanel(new GridLayout(0, 1, 0, 6));
-        form.add(new JLabel("Refund " + POSScreen.money(quote.amount()) + " by " + quote.paymentMethod()
+        form.add(new JLabel("Refund " + Money.money(quote.amount()) + " by " + quote.paymentMethod()
                 + " for: " + quote.reason()));
         form.add(new JLabel("Manager or owner approval:"));
         form.add(new JLabel("Username"));

@@ -1,10 +1,6 @@
 package ui.gui;
 
 import Setup.StoreSettings;
-import customer_loyalty.CustomerManager;
-import customer_loyalty.LoyaltyService;
-import ui.console.DemoShop;
-import receipt.ReceiptService;
 import dining_table_session.TableManager;
 import ui.StoreSetup;
 import ui.gui.ScreenController.Screen;
@@ -44,11 +40,6 @@ public final class MainFrame extends JFrame {
     private final ScreenController controller;
     private final SetupScreen form;
     private final TableManagementScreen tables;
-    private final POSScreen pos;
-    private final CustomerScreen customerScreen;
-    private final ReceiptScreen receipts;
-    private final ReportsScreen reports;
-    private final DemoShop trainingShop;
     private final Predicate<String> confirmExit;
     private StoreSettings settings;
     private SwingWorker<List<String>, Void> menuLoad;
@@ -80,16 +71,7 @@ public final class MainFrame extends JFrame {
     }
 
     MainFrame(StoreSetup setup, StoreSettings settings, Predicate<String> confirmExit) {
-        this(setup, settings, confirmExit, null, null, null);
-    }
-
-    public static MainFrame training(DemoShop shop, CustomerManager customers, LoyaltyService loyalty) {
-        return new MainFrame(null, null, null, shop, customers, loyalty);
-    }
-
-    private MainFrame(StoreSetup setup, StoreSettings settings, Predicate<String> confirmExit,
-                      DemoShop trainingShop, CustomerManager customers, LoyaltyService loyalty) {
-        super(trainingShop == null ? "Smart Coffee" : "Smart Coffee • Training only");
+        super("Smart Coffee");
         if (!SwingUtilities.isEventDispatchThread())
             throw new IllegalStateException("Create MainFrame on the Swing event dispatch thread");
         this.setup = setup;
@@ -97,24 +79,15 @@ public final class MainFrame extends JFrame {
                 JOptionPane.showConfirmDialog(this, prompt, "Smart Coffee", JOptionPane.YES_NO_OPTION,
                         JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION;
         this.settings = settings;
-        this.trainingShop = trainingShop;
         boolean firstRun = setup != null && setup.isFirstRun();
-        live = trainingShop == null && setup != null ? setup.liveStore() : null;
-        controller = trainingShop == null
-                ? new ScreenController(firstRun, settings != null,
-                        live == null ? ScreenController.Session.GUEST : staff, status::setText)
-                : ScreenController.training(status::setText);
-        pos = trainingShop == null ? null : new POSScreen(trainingShop, customers, controller);
-        reports = trainingShop == null ? null : new ReportsScreen(trainingShop.reports(controller::allows));
-        customerScreen = trainingShop == null ? null
-                : new CustomerScreen(customers, loyalty, trainingShop, controller, pos::selectCustomer);
-        receipts = trainingShop == null ? null
-                : new ReceiptScreen(trainingShop::receipts, new ReceiptService(), controller);
+        live = setup != null ? setup.liveStore() : null;
+        controller = new ScreenController(firstRun, settings != null,
+                live == null ? ScreenController.Session.GUEST : staff, status::setText);
         form = firstRun ? new SetupScreen(setup, saved -> {
             this.settings = saved;
             controller.setupSaved();
         }) : null;
-        tables = pos == null ? new TableManagementScreen(new TableManager(), false) : null;
+        tables = new TableManagementScreen(new TableManager(), false);
         initializeWindow();
     }
 
@@ -157,26 +130,11 @@ public final class MainFrame extends JFrame {
 
         if (form != null) register(actions, Screen.SETUP, "Store setup", form, () -> {});
         register(actions, Screen.HOME, "Home", homePanel(), this::updateHome);
-        if (pos == null) {
-            register(actions, Screen.MENU, "Menu", menuPanel(), this::loadMenu);
-            register(actions, Screen.TABLES, "Tables", tables, tables::refresh);
-            if (live != null) registerStaffScreens(actions);
-        } else {
-            register(actions, Screen.POS, "Training POS", pos, pos::refresh);
-            var returns = new ReturnManagementScreen(trainingShop, controller);
-            var orders = new OrderManagementScreen(controller, pos::orderHistory, pos::cancelDraft,
-                    receipts::openReceipt, returns::openReceipt);
-            register(actions, Screen.ORDERS, "Orders", orders, orders::displayRecords);
-            register(actions, Screen.CUSTOMERS, "Customers", customerScreen, customerScreen::refresh);
-            register(actions, Screen.RECEIPTS, "Receipts", receipts, receipts::refresh);
-            register(actions, Screen.RETURNS, "Returns", returns, returns::displayRecords);
-            KitchenScreen kitchen = new KitchenScreen(trainingShop, controller);
-            register(actions, Screen.KITCHEN, "Kitchen", kitchen, kitchen::refresh);
-            register(actions, Screen.REPORTS, "Reports", reports, reports::displayFinancialReport);
-        }
+        register(actions, Screen.MENU, "Menu", menuPanel(), this::loadMenu);
+        register(actions, Screen.TABLES, "Tables", tables, tables::refresh);
+        if (live != null) registerStaffScreens(actions);
         controller.start();
-        if (pos != null) showScreen("pos");
-        setMinimumSize(pos == null ? new Dimension(820, 530) : new Dimension(990, 650));
+        setMinimumSize(new Dimension(820, 530));
         pack();
         setSize(Math.max(940, getWidth()), Math.max(600, getHeight()));
         setLocationRelativeTo(null);
@@ -315,16 +273,12 @@ public final class MainFrame extends JFrame {
         home.add(Box.createVerticalStrut(32));
         home.add(hours);
         home.add(Box.createVerticalGlue());
-        home.add(label(pos == null ? (live == null ? "Staff sign-in is not available." : "Staff: choose Staff sign in.")
-                : "Simulated sales are discarded on exit.", 14, INK));
+        home.add(label(live == null ? "Staff sign-in is not available." : "Staff: choose Staff sign in.", 14, INK));
         return home;
     }
 
     private void updateHome() {
-        if (trainingShop != null) {
-            hours.setText("Training session");
-            welcome.setText(trainingShop.report());
-        } else if (settings == null) {
+        if (settings == null) {
             hours.setText("Store settings are missing");
             welcome.setText("Check the existing store and backups before continuing.");
         } else {
@@ -401,21 +355,12 @@ public final class MainFrame extends JFrame {
             return;
         }
         if (!isDisplayable()) return;
-        if (reports != null && reports.isBusy()) {
-            controller.showError("Please wait for report export to finish before exiting.");
-            return;
-        }
-        if (receipts != null && receipts.isBusy()) {
-            controller.showError("Please wait for receipt output to finish before exiting.");
-            return;
-        }
         boolean inSetup = controller.currentScreen() == Screen.SETUP;
         if (inSetup && form.isSaving()) {
             controller.showError("Saving settings. Please wait before exiting.");
             return;
         }
-        String prompt = pos != null && pos.hasDraft() ? "Discard the unpaid order and exit training?"
-                : till != null && till.hasDraft() ? "Discard the unpaid basket and exit?"
+        String prompt = till != null && till.hasDraft() ? "Discard the unpaid basket and exit?"
                 : inSetup && form.hasDraft()
                 ? "Discard unsaved store settings and exit?" : "Exit Smart Coffee?";
         if (confirmExit.test(prompt)) dispose();

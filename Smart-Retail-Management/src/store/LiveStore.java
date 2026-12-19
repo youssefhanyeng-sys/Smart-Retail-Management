@@ -10,6 +10,8 @@ import authentication_and_security.Password;
 import authentication_and_security.Permission;
 import business_errors.BusinessException;
 import business_errors.BusinessException.BusinessCode;
+import customer_loyalty.Customer;
+import customer_loyalty.LoyaltyAccount;
 import discount.DiscountPolicy;
 import discount.DiscountService;
 import inventory.InventoryManager;
@@ -45,6 +47,7 @@ import receipt.ReceiptService;
 import transaction.Transaction;
 import transaction.returns.Return;
 import transaction.returns.ReturnItem;
+import transaction.returns.ReturnRequest;
 import transaction.returns.ReturnService;
 import transaction.sale.Sale;
 import transaction.sale.SaleItem;
@@ -138,7 +141,7 @@ public final class LiveStore {
         throw new SecurityException("This account no longer exists. Sign in again.");
     }
 
-    private static int parseId(String id) {
+    static int parseId(String id) {
         try {
             return Integer.parseInt(id);
         } catch (NumberFormatException notNumeric) {
@@ -146,33 +149,44 @@ public final class LiveStore {
         }
     }
 
-    private static int openShift(AppState data, Employee employee) {
-        for (Shift shift : data.getShifts()) {
-            if (!shift.isClosed() && shift.getEmployeeId().equals(employee.getEmployeeId()))
-                return parseId(shift.getShiftId());
-        }
-        return 0;
-    }
-
     // ================= MENU AND BASKET =================
 
     /** A read-only menu for a till: which products exist and whether stock allows them now. */
-    public record Catalog(MenuService menu, String currency) {}
+    public record Catalog(MenuService menu, String currency, List<DiscountView> discounts) {
+        public Catalog { discounts = List.copyOf(discounts); }
+    }
+
+    /** A discount a cashier can pick; {@code needsApproval} means a manager must confirm it. */
+    public record DiscountView(int policyId, String name, String description, boolean needsApproval) {
+        @Override public String toString() { return name + " (" + description + ")"; }
+    }
 
     public Catalog catalog(StaffSession session) {
         AppState snapshot = state.getCurrentState();
-        Till till = new Till(snapshot, resolve(snapshot, session, PROCESS_SALE));
-        return new Catalog(till.menu, till.currency);
+        Workspace work = new Workspace(snapshot, resolve(snapshot, session, PROCESS_SALE), clock);
+        List<DiscountView> discounts = new ArrayList<>();
+        LocalDate today = LocalDate.now(clock);
+        for (DiscountPolicy policy : work.activePolicies()) {
+            if (policy.getType() == discount.DiscountType.LOYALTY_REWARD) continue;
+            if (policy.getValidFrom() != null && policy.getValidFrom().isAfter(today)) continue;
+            if (policy.getValidTo() != null && policy.getValidTo().isBefore(today)) continue;
+            String amount = policy.getType() == discount.DiscountType.PERCENTAGE
+                    ? policy.getDiscountValue().stripTrailingZeros().toPlainString() + "% off"
+                    : policy.getDiscountValue().toPlainString() + " " + work.currency + " off";
+            if (policy.getMinimumOrder().signum() > 0)
+                amount += ", from " + policy.getMinimumOrder().toPlainString();
+            discounts.add(new DiscountView(policy.getPolicyId(), policy.getName(), amount,
+                    policy.isRequiresApproval()));
+        }
+        return new Catalog(work.menu, work.currency, discounts);
     }
 
     /** Prices the basket against the current menu without saving anything. */
     public Order preview(StaffSession session, Cart cart) {
         AppState snapshot = state.getCurrentState();
-        Employee cashier = resolve(snapshot, session, PROCESS_SALE);
-        Till till = new Till(snapshot, cashier);
-        Order order = till.pos.createOrder(cashier, pickupName(cart), OrderType.TAKEAWAY);
-        for (Cart.Line line : cart.lines()) till.pos.addOrderItem(order, till.item(line));
-        if (!order.getItems().isEmpty() && !till.inventory.canFulfill(order))
+        Workspace work = new Workspace(snapshot, resolve(snapshot, session, PROCESS_SALE), clock);
+        Order order = buildOrder(work, cart, null);
+        if (!order.getItems().isEmpty() && !work.inventory.canFulfill(order))
             throw new IllegalStateException("Not enough stock for this basket. Lower a quantity.");
         return order;
     }
@@ -181,43 +195,137 @@ public final class LiveStore {
         return cart.getPickupName().isBlank() ? "Guest" : cart.getPickupName();
     }
 
+    /**
+     * Builds the draft order for a basket: lines, dine-in table, registered customer and
+     * discount. A discount that needs approval is applied only when {@code approver} is a
+     * verified manager or owner; a preview without one shows the price before discount.
+     */
+    private Order buildOrder(Workspace work, Cart cart, Employee approver) {
+        Order order = work.pos.createOrder(work.actor, pickupName(cart), cart.getOrderType());
+        if (cart.getOrderType() == OrderType.DINE_IN) {
+            if (cart.getTableNumber() <= 0) throw new IllegalArgumentException("Enter the table number.");
+            order.setTableSessionId(cart.getTableNumber());
+        }
+        if (cart.getCustomerId() > 0) work.pos.attachCustomer(order, work.customer(cart.getCustomerId()));
+        Map<String, Product> products = new HashMap<>();
+        for (Product product : work.data.getProducts()) products.put(product.getProductId(), product);
+        for (Cart.Line line : cart.lines()) work.pos.addOrderItem(order, item(work, products, line));
+        if (cart.getDiscountPolicyId() > 0 && !order.getItems().isEmpty()) {
+            var result = work.discounts.applyDiscount(work.actor, order, cart.getDiscountPolicyId());
+            if (result == DiscountService.Result.APPROVAL_REQUIRED && approver != null) {
+                work.setApprover(approver);
+                work.discounts.approveDiscount(approver, order);
+            }
+        }
+        return order;
+    }
+
+    /** Whether the basket's discount needs a manager's password at payment. */
+    public boolean discountNeedsApproval(StaffSession session, Cart cart) {
+        if (cart.getDiscountPolicyId() <= 0 || cart.isEmpty()) return false;
+        AppState snapshot = state.getCurrentState();
+        Workspace work = new Workspace(snapshot, resolve(snapshot, session, PROCESS_SALE), clock);
+        Order order = work.pos.createOrder(work.actor, pickupName(cart), cart.getOrderType());
+        if (cart.getOrderType() == OrderType.DINE_IN && cart.getTableNumber() > 0)
+            order.setTableSessionId(cart.getTableNumber());
+        Map<String, Product> products = new HashMap<>();
+        for (Product product : work.data.getProducts()) products.put(product.getProductId(), product);
+        for (Cart.Line line : cart.lines()) work.pos.addOrderItem(order, item(work, products, line));
+        return work.discounts.applyDiscount(work.actor, order, cart.getDiscountPolicyId())
+                == DiscountService.Result.APPROVAL_REQUIRED;
+    }
+
     /** Takes payment, deducts stock, queues drinks for the kitchen and saves the receipt. */
     public Receipt checkout(StaffSession session, Cart cart, PaymentMethod payment) throws IOException {
+        return checkout(session, cart, payment, null, null);
+    }
+
+    /**
+     * Checkout with a manager's or owner's sign-in for a discount that needs approval.
+     * The approver must be a different person from the cashier.
+     */
+    public Receipt checkout(StaffSession session, Cart cart, PaymentMethod payment,
+                            String approverUsername, char[] approverPassword) throws IOException {
         if (cart.isEmpty()) throw new IllegalStateException("Add at least one item first.");
         Objects.requireNonNull(payment, "Choose a payment method.");
-        return state.update(data -> {
-            Employee cashier = resolve(data, session, PROCESS_SALE);
-            Till till = new Till(data, cashier);
-            Order order = till.pos.createOrder(cashier, pickupName(cart), OrderType.TAKEAWAY);
-            for (Cart.Line line : cart.lines()) till.pos.addOrderItem(order, till.item(line));
-            if (!till.pos.validateOrder(order))
-                throw new IllegalStateException("Some items are sold out or changed. Review the basket.");
-            Sale sale;
-            try {
-                sale = till.pos.checkout(cashier, order, payment);
-            } catch (IllegalStateException declined) {
-                if (order.getStatus() == OrderStatus.DRAFT)
-                    throw new IllegalStateException("Payment was not approved. Nothing was charged or saved.");
-                throw declined;
-            }
-            Receipt receipt = till.pos.generateReceipt(sale);
+        char[] secret = approverPassword == null ? null : approverPassword.clone();
+        try {
+            return state.update(data -> {
+                Employee cashier = resolve(data, session, PROCESS_SALE);
+                Workspace work = new Workspace(data, cashier, clock);
+                Employee approver = secret == null ? null : verify(data, approverUsername, secret, APPROVE_DISCOUNT);
+                Order order = buildOrder(work, cart, approver);
+                if (cart.getDiscountPolicyId() > 0 && order.getDiscountPolicyId() == 0)
+                    throw new SecurityException("This discount needs a manager or owner to approve it.");
+                if (!work.pos.validateOrder(order))
+                    throw new IllegalStateException("Some items are sold out or changed. Review the basket.");
+                Sale sale;
+                try {
+                    sale = work.pos.checkout(cashier, order, payment);
+                } catch (IllegalStateException declined) {
+                    if (order.getStatus() == OrderStatus.DRAFT)
+                        throw new IllegalStateException("Payment was not approved. Nothing was charged or saved.");
+                    throw declined;
+                }
+                Receipt receipt = work.pos.generateReceipt(sale);
+                if (!order.requiresPreparation()) order.changeStatus(OrderStatus.COMPLETED);
+                data.addOrder(order);
+                data.addTransaction(sale);
+                data.addReceipt(receipt);
+                work.writeBack();
+                work.loyalty.awardPoints(sale);
+                return receipt;
+            });
+        } finally {
+            if (secret != null) Password.clear(secret);
+            if (approverPassword != null) Password.clear(approverPassword);
+        }
+    }
 
-            data.addOrder(order);
-            data.addTransaction(sale);
-            data.addReceipt(receipt);
-            Map<String, StockBatch> batches = new HashMap<>();
-            for (StockBatch batch : data.getBatches()) batches.put(batch.getBatchId(), batch);
-            for (StockMovement movement : till.inventory.getSaleMovements(sale.getTransactionId())) {
-                batches.get(movement.getBatchId()).deduct(movement.getQuantityChange().negate());
-                data.addStockMovement(movement);
-            }
-            if (order.requiresPreparation()) {
-                for (KitchenTicket ticket : till.kitchen.getPendingTickets()) data.addKitchenTicket(ticket);
-            } else {
-                order.changeStatus(OrderStatus.COMPLETED);
-            }
-            return receipt;
+    /** Signs in a second person for an approval; they must hold the permission. */
+    private static Employee verify(AppState data, String username, char[] password, Permission permission) {
+        Employee approver = new AuthenticationService(new EmployeeManager(data)).login(username, password);
+        if (!approver.hasPermission(permission))
+            throw new SecurityException("A manager or owner must approve this.");
+        return approver;
+    }
+
+    // ================= CUSTOMERS AT THE TILL =================
+
+    public record CustomerView(int id, String fullName, String phone, String email, boolean member,
+                               int points, String tier) {
+        @Override public String toString() {
+            return fullName + " | " + phone + (member ? " | " + points + " pts" : "");
+        }
+    }
+
+    /** Active customers whose name or phone contains the text. */
+    public List<CustomerView> findCustomers(StaffSession session, String nameOrPhone) {
+        AppState snapshot = state.getCurrentState();
+        Workspace work = new Workspace(snapshot, resolve(snapshot, session, PROCESS_SALE), clock);
+        if (nameOrPhone == null || nameOrPhone.isBlank()) return List.of();
+        return work.customers.searchActive(nameOrPhone).stream().map(c -> view(work, c)).toList();
+    }
+
+    /** Registers a customer and, if asked, enrols them in loyalty. */
+    public CustomerView registerCustomer(StaffSession session, String fullName, String phone, String email,
+                                         boolean joinLoyalty) throws IOException {
+        return state.update(data -> {
+            Workspace work = new Workspace(data, resolve(data, session, PROCESS_SALE), clock);
+            if (joinLoyalty && !data.getCoffeeShop().getSettings().isLoyaltyEnabled())
+                throw new IllegalStateException("Loyalty is turned off in the shop settings.");
+            Customer customer = work.customers.saveProfile(null, fullName, phone, email);
+            if (joinLoyalty) work.loyalty.enrollCustomer(customer.getCustomerId());
+            work.writeBack();
+            return view(work, customer);
         });
+    }
+
+    private static CustomerView view(Workspace work, Customer customer) {
+        LoyaltyAccount account = work.loyalty.findAccount(customer.getCustomerId());
+        return new CustomerView(customer.getCustomerId(), customer.getFullName(), customer.getPhone(),
+                customer.getEmail(), account != null, account == null ? 0 : account.getPointsBalance(),
+                account == null ? "" : account.getTier().name());
     }
 
     /** Issued receipts, newest first. */
@@ -229,107 +337,25 @@ public final class LiveStore {
         return List.copyOf(receipts);
     }
 
-    /**
-     * One till's services, built from a state for a single command. Stock items and
-     * batches are loaded with a loader-only permission that closes before any sale.
-     */
-    private final class Till {
-        final AppState data;
-        final IdGenerator ids;
-        final InventoryManager inventory;
-        final MenuService menu;
-        final KitchenService kitchen;
-        final POSService pos;
-        final String currency;
-        final Map<String, Product> products = new HashMap<>();
-
-        Till(AppState data, Employee actor) {
-            this.data = data;
-            var shop = data.getCoffeeShop();
-            if (shop == null || shop.getSettings() == null)
-                throw new IllegalStateException("Store settings are missing.");
-            var settings = shop.getSettings();
-            currency = settings.getCurrency();
-            ids = new IdGenerator(data.getIdCounters());
-            boolean[] loading = {true};
-            inventory = new InventoryManager(clock, ids, (employee, permission) -> loading[0]);
-            for (StockItem item : data.getStockItems()) inventory.addStockItem(actor, item);
-            LocalDate today = LocalDate.now(clock);
-            for (StockBatch batch : data.getBatches()) {
-                if (batch.getReceivedDate().isAfter(today)) continue;
-                try {
-                    inventory.addBatch(actor, batch);
-                } catch (IllegalArgumentException unusable) {
-                    // A perishable lot without an expiry date cannot be sold safely.
-                }
+    private static OrderItem item(Workspace work, Map<String, Product> products, Cart.Line line) {
+        Product product = products.get(line.productId());
+        if (product == null || !work.menu.isProductAvailable(line.productId()))
+            throw new IllegalArgumentException((product == null ? "That item" : product.getName())
+                    + " is sold out or no longer on the menu.");
+        OrderItem item = new OrderItem(work.ids.nextId(IdGenerator.Category.TRANSACTION_LINE), product,
+                BigDecimal.valueOf(line.quantity()), line.notes());
+        if (product instanceof MenuItem drink) {
+            DrinkVariant size = line.variantId() == null ? drink.getAvailableVariants().getFirst()
+                    : drink.findVariant(line.variantId());
+            if (size == null) throw new IllegalArgumentException("Choose an available size.");
+            item.selectVariant(size);
+            for (var choice : line.options().entrySet()) {
+                item.addOption(new SelectedOption(findOption(drink, choice.getKey()), choice.getValue()));
             }
-            loading[0] = false;
-            for (Product product : data.getProducts()) products.put(product.getProductId(), product);
-            menu = new MenuService(data.getCategories(), data.getProducts(), new MenuService.StockCheck() {
-                public boolean canSell(Product product) { return inventory.canSell(product); }
-                public boolean canPrepare(MenuItem drink, DrinkVariant variant) {
-                    return inventory.canPrepare(drink, variant);
-                }
-            });
-            kitchen = new KitchenService(ids, (employee, permission) -> authorizedId(actor, employee, permission));
-            DiscountService discounts = new DiscountService(new DiscountService.Rules() {
-                public int authorizedId(Employee employee, Permission permission) {
-                    return LiveStore.authorizedId(actor, employee, permission);
-                }
-                public boolean hasPermission(int employeeId, Permission permission) {
-                    return data.getEmployees().stream().anyMatch(e -> parseId(e.getEmployeeId()) == employeeId
-                            && e.hasPermission(permission));
-                }
-                public DiscountPolicy findPolicy(int policyId) {
-                    return data.getDiscounts().stream().filter(p -> p.getPolicyId() == policyId)
-                            .findFirst().orElse(null);
-                }
-                public BigDecimal cashierLimit(Order order) {
-                    return order.calculateSubtotal().multiply(settings.getMaxCashierDiscount());
-                }
-            }, clock);
-            String storeName = shop.getName() == null || shop.getName().isBlank() ? DEFAULT_STORE_NAME : shop.getName();
-            String address = shop.getAddress() == null ? "" : shop.getAddress();
-            POSService.Context context = new POSService.Context() {
-                public POSService.Session requireCashier(Employee employee) {
-                    if (employee != actor || !employee.hasPermission(PROCESS_SALE))
-                        throw new SecurityException("Sign in as a cashier to sell.");
-                    return new POSService.Session(parseId(employee.getEmployeeId()), openShift(data, employee),
-                            employee.getFullName(), storeName, address, currency);
-                }
-                public int tableNumber(int sessionId) { return 0; }
-                public int productNumber(String catalogId) {
-                    int id = parseId(catalogId);
-                    if (id <= 0) throw new IllegalArgumentException("Product " + catalogId + " needs a numeric ID.");
-                    return id;
-                }
-                // Linking members to sales belongs to the loyalty module. The till sells to guests.
-                public boolean activeCustomer(int customerId) { return false; }
-            };
-            pos = new POSService(context, ids, menu, inventory, discounts, kitchen, new ReceiptService(),
-                    settings.getTaxRate().movePointRight(2));
+        } else if (!line.options().isEmpty() || line.variantId() != null) {
+            throw new IllegalArgumentException(product.getName() + " has no sizes or extras.");
         }
-
-        OrderItem item(Cart.Line line) {
-            Product product = products.get(line.productId());
-            if (product == null || !menu.isProductAvailable(line.productId()))
-                throw new IllegalArgumentException((product == null ? "That item" : product.getName())
-                        + " is sold out or no longer on the menu.");
-            OrderItem item = new OrderItem(ids.nextId(IdGenerator.Category.TRANSACTION_LINE), product,
-                    BigDecimal.valueOf(line.quantity()), line.notes());
-            if (product instanceof MenuItem drink) {
-                DrinkVariant size = line.variantId() == null ? drink.getAvailableVariants().getFirst()
-                        : drink.findVariant(line.variantId());
-                if (size == null) throw new IllegalArgumentException("Choose an available size.");
-                item.selectVariant(size);
-                for (var choice : line.options().entrySet()) {
-                    item.addOption(new SelectedOption(findOption(drink, choice.getKey()), choice.getValue()));
-                }
-            } else if (!line.options().isEmpty() || line.variantId() != null) {
-                throw new IllegalArgumentException(product.getName() + " has no sizes or extras.");
-            }
-            return item;
-        }
+        return item;
     }
 
     private static DrinkOption findOption(MenuItem drink, String optionId) {
@@ -339,11 +365,6 @@ public final class LiveStore {
             }
         }
         throw new IllegalArgumentException("That extra is no longer offered.");
-    }
-
-    private static int authorizedId(Employee actor, Employee employee, Permission permission) {
-        return employee != null && employee == actor && employee.hasPermission(permission)
-                ? parseId(employee.getEmployeeId()) : 0;
     }
 
     // ================= KITCHEN =================
@@ -496,14 +517,28 @@ public final class LiveStore {
                             externallyApproved);
                     default -> throw new IllegalStateException("Unsupported payment method.");
                 };
-                PaymentResult result = method.refund(quote.amount(), original.getReference());
-                if (result.getStatus() != PaymentStatus.REFUNDED)
+                // Ahmed's ReturnService checks the limits and pays out; Moaz's inventory puts
+                // sealed retail goods back on the shelf. Prepared drinks are never restocked.
+                Workspace work = new Workspace(data, actor, clock);
+                work.setApprover(approver);
+                List<ReturnRequest.RequestedItem> requested = new ArrayList<>();
+                for (ReturnItem item : plan.items()) {
+                    SaleItem line = sale.getItems().stream()
+                            .filter(l -> l.getSaleLineId() == item.getOriginalSaleLineId()).findFirst().orElseThrow();
+                    boolean restock = work.inventory.canRestock(sale, line, item.getReturnedQuantity());
+                    requested.add(new ReturnRequest.RequestedItem(line.getSaleLineId(),
+                            item.getReturnedQuantity(), restock));
+                }
+                Return refund;
+                try {
+                    refund = work.returns.processReturn(actor, approver,
+                            new ReturnRequest(1, sale.getTransactionId(), quote.reason(), requested), method);
+                } catch (IllegalStateException declined) {
                     throw new IllegalStateException("The refund was declined. Nothing was recorded.");
-                Return refund = new Return(data.nextId(IdGenerator.Category.TRANSACTION),
-                        parseId(actor.getEmployeeId()), LocalDateTime.now(clock), sale.getTransactionId(),
-                        parseId(approver.getEmployeeId()), quote.reason(), openShift(data, actor),
-                        plan.items(), result);
+                }
                 data.addTransaction(refund);
+                work.writeBack();
+                work.loyalty.adjustPointsForReturn(refund, sale);
                 return refund;
             });
         } finally {
