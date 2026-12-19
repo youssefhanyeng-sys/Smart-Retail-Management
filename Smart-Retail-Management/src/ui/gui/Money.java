@@ -14,6 +14,17 @@ final class Money {
         return amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
+    /** Reads a typed amount such as 500 or 500.00; never negative. */
+    static BigDecimal parse(String typed) {
+        try {
+            BigDecimal amount = new BigDecimal(typed == null ? "" : typed.strip());
+            if (amount.signum() < 0) throw new IllegalArgumentException("Amounts cannot be negative.");
+            return amount;
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("Enter an amount such as 500.00.");
+        }
+    }
+
     static String describe(OrderItem item) {
         String extras = item.getOptions().stream().map(o -> o.getOption().getName())
                 .collect(Collectors.joining(", "));
