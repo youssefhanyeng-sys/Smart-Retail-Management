@@ -3,7 +3,6 @@ package ui.gui;
 import order.Order;
 import payment.*;
 import receipt.Receipt;
-import ui.console.DemoShop;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -51,15 +50,15 @@ public final class CheckoutDialog extends JDialog {
             var size = line.getSelectedVariant();
             summary.append(line.getQuantity() + " × " + line.getProduct().getName()
                     + (size == null ? "" : " • " + size.getSizeName())
-                    + "    " + POSScreen.money(line.calculateSubtotal()) + " " + currency + "\n");
-            if (!POSScreen.describe(line).isEmpty()) summary.append("   " + POSScreen.describe(line) + "\n");
+                    + "    " + Money.money(line.calculateSubtotal()) + " " + currency + "\n");
+            if (!Money.describe(line).isEmpty()) summary.append("   " + Money.describe(line) + "\n");
         }
-        summary.append("Discount " + POSScreen.money(order.calculateDiscount())
-                + "    Tax " + POSScreen.money(order.calculateTax()) + " " + currency + "\n");
+        summary.append("Discount " + Money.money(order.calculateDiscount())
+                + "    Tax " + Money.money(order.calculateTax()) + " " + currency + "\n");
         summary.setCaretPosition(0);
         panel.add(new JScrollPane(summary), BorderLayout.CENTER);
         JPanel fields = new JPanel(new GridLayout(0, 1, 0, 6));
-        fields.add(new JLabel("Total due   " + POSScreen.money(order.calculateTotal()) + " " + currency));
+        fields.add(new JLabel("Total due   " + Money.money(order.calculateTotal()) + " " + currency));
         fields.add(method);
         JPanel tender = new JPanel(new CardLayout());
         JPanel cashRow = new JPanel(new BorderLayout(8, 0));
@@ -112,8 +111,8 @@ public final class CheckoutDialog extends JDialog {
             return;
         }
         try {
-            var change = DemoShop.cashPayment(cash.getText()).calculateChange(order.calculateTotal());
-            message.setText("Change due   " + POSScreen.money(change) + " " + currency);
+            var change = payment.CashPayment.parse(cash.getText()).calculateChange(order.calculateTotal());
+            message.setText("Change due   " + Money.money(change) + " " + currency);
         } catch (IllegalArgumentException invalid) {
             message.setText(invalid.getMessage());
         }
@@ -126,7 +125,7 @@ public final class CheckoutDialog extends JDialog {
         return switch (method.getSelectedIndex()) {
             case 1 -> new CardPayment(ref, approved.isSelected());
             case 2 -> new DigitalWalletPayment(live ? "Wallet" : "Demo wallet", ref, approved.isSelected());
-            default -> DemoShop.cashPayment(cash.getText());
+            default -> payment.CashPayment.parse(cash.getText());
         };
     }
 

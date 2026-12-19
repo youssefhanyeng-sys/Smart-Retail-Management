@@ -77,6 +77,12 @@ public final class BackOfficeWindowTest {
                 addStock(stock, "Croissants", MeasurementUnit.PIECE, "2", "20", true);
                 check(stock.stockTable.getRowCount() == 2, "Two stock items");
                 deliver(stock, "Coffee beans", "1000", "0.8", "");
+                check(stock.status.getText().contains("Add the supplier first"), "Delivery needs a supplier");
+                stock.supplierName.setText("Bean Co");
+                stock.supplierPhone.setText("0100 111 2222");
+                click(stock, "Add supplier");
+                check(stock.status.getText().contains("Bean Co added"), "Supplier added: " + stock.status.getText());
+                deliver(stock, "Coffee beans", "1000", "0.8", "");
                 check(stock.status.getText().contains("Received 1000 g of Coffee beans"), "Beans received");
                 deliver(stock, "Croissants", "10", "12", "");
                 check(stock.status.getText().contains("Expiry date"), "Perishable without expiry refused");
@@ -164,12 +170,15 @@ public final class BackOfficeWindowTest {
         check(stock.status.getText().contains(name + " added"), "Stock item " + name + ": " + stock.status.getText());
     }
 
+    private static int invoices;
+
     private static void deliver(InventoryManagementScreen stock, String name, String quantity, String cost,
                                 String expiry) {
         pick(stock.deliveryItem, name + " (" + (name.equals("Croissants") ? "pcs" : "g") + ")");
         stock.quantity.setText(quantity);
         stock.unitCost.setText(cost);
         stock.expiry.setText(expiry);
+        stock.invoice.setText("INV-" + (++invoices));
         click(stock, "Receive delivery");
     }
 

@@ -100,8 +100,8 @@ public class StaffConsoleTest {
                 SECRET.toCharArray());
         String owner = "4|nour|" + SECRET + "|"
                 + "7|y|Bean There|1 Nile St|0100 000|hi@bean.test|"
-                + "6|2|3|1|Coffee beans|200|2000|n|4|1|1000|0.8||Invoice 1|"
-                + "3|3|Croissants|2|20|y|4|2|10|12|||4|2|10|12|2099-01-01||"
+                + "6|2|3|1|Coffee beans|200|2000|n|4|10|Bean Co||0100|||4|1|INV-1|1|1000|0.8||"
+                + "3|3|Croissants|2|20|y|4|1|INV-2|2|10|12||4|1|INV-2|2|10|12|2099-01-01||"
                 + "5|3|Croissant|40|1|6|1|Espresso|2|Single|40|1|18|n|n|0|"
                 + "5|1|3|Lina Cashier|013|lina@example.test|lina|" + SECRET + "|" + SECRET + "|0|0|";
         String cashier = "4|lina|" + SECRET + "|1|1|1|1||4||1|100|5|0|0|";
@@ -109,7 +109,7 @@ public class StaffConsoleTest {
         expect(output, "Signed in as Nour Owner (Owner)", "5 Staff | 6 Menu and stock | 7 Shop details",
                 "No shop details yet", "Shop details saved", "Categories: none yet",
                 "Added Hot drinks, Cold drinks, Pastries, Packaged goods", "Added Coffee beans (g)",
-                "Received 1000 g of Coffee beans", "Added Croissants (pcs)", "Expiry date: Croissants is perishable",
+                "Add a supplier first", "Added supplier Bean Co", "Received 1000 g of Coffee beans", "Added Croissants (pcs)", "Expiry date: Croissants is perishable",
                 "Received 10 pcs of Croissants", "Added Pastries | Croissant | 40.00 EGP",
                 "Added Hot drinks | Espresso | Single 40.00 EGP", "Menu | Hot drinks | Espresso",
                 "Added Lina Cashier (Cashier). They sign in as lina", "Signed in as Lina Cashier (Cashier)",

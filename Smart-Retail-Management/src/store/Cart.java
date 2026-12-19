@@ -26,6 +26,10 @@ public final class Cart {
 
     private final List<Line> lines = new ArrayList<>();
     private String pickupName = "";
+    private order.OrderType orderType = order.OrderType.TAKEAWAY;
+    private int tableNumber;
+    private int customerId;
+    private int discountPolicyId;
 
     public void add(Line line) {
         lines.add(java.util.Objects.requireNonNull(line));
@@ -53,8 +57,37 @@ public final class Cart {
         pickupName = name == null ? "" : name.strip();
     }
 
+    public order.OrderType getOrderType() { return orderType; }
+
+    /** Takeaway by default. Switching away from dine-in forgets the table. */
+    public void setOrderType(order.OrderType type) {
+        orderType = java.util.Objects.requireNonNull(type, "Choose an order type.");
+        if (type != order.OrderType.DINE_IN) tableNumber = 0;
+    }
+
+    public int getTableNumber() { return tableNumber; }
+
+    public void setTableNumber(int number) {
+        if (number < 0) throw new IllegalArgumentException("Table numbers start at 1.");
+        tableNumber = number;
+    }
+
+    /** The registered customer for loyalty points, or 0 for a walk-in guest. */
+    public int getCustomerId() { return customerId; }
+
+    public void setCustomerId(int id) { customerId = Math.max(0, id); }
+
+    /** The chosen discount policy, or 0 for none. */
+    public int getDiscountPolicyId() { return discountPolicyId; }
+
+    public void setDiscountPolicyId(int id) { discountPolicyId = Math.max(0, id); }
+
     public void clear() {
         lines.clear();
         pickupName = "";
+        orderType = order.OrderType.TAKEAWAY;
+        tableNumber = 0;
+        customerId = 0;
+        discountPolicyId = 0;
     }
 }

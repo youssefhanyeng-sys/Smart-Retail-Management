@@ -488,6 +488,14 @@ public class AppState {
         return idGenerator.snapshot();
     }
 
+    /**
+     * Moves the counters past every ID a command's own generator issued, so IDs that never
+     * become a saved record (order lines, requests) are not handed out twice.
+     */
+    public synchronized void reserveIds(Map<IdGenerator.Category, Integer> issued) {
+        for (var entry : issued.entrySet()) reserveId(entry.getKey(), entry.getValue());
+    }
+
     private void reserveId(IdGenerator.Category category, String text) {
         // Opaque keys such as "SKU-42" have no agreed integer mapping.
         if (!text.matches("[0-9]+")) return;

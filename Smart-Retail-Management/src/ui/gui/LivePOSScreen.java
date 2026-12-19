@@ -204,7 +204,7 @@ final class LivePOSScreen extends JPanel {
                 String id = product.getProductId();
                 boolean available = catalog.menu().isProductAvailable(id);
                 JButton tile = new JButton(product.getName() + "    •    "
-                        + (available ? POSScreen.money(product.getBasePrice()) + " " + catalog.currency() : "Sold out"));
+                        + (available ? Money.money(product.getBasePrice()) + " " + catalog.currency() : "Sold out"));
                 tile.setName("product-" + id);
                 tile.setBackground(new Color(241, 236, 223));
                 tile.setForeground(GREEN);
@@ -269,15 +269,15 @@ final class LivePOSScreen extends JPanel {
         if (preview != null) {
             for (OrderItem item : preview.getItems()) {
                 String size = item.getSelectedVariant() == null ? "" : " • " + item.getSelectedVariant().getSizeName();
-                String extras = POSScreen.describe(item);
+                String extras = Money.describe(item);
                 lines.addRow(new Object[]{item.getProduct().getName() + size + (extras.isEmpty() ? "" : " (" + extras + ")"),
-                        item.getQuantity(), POSScreen.money(item.calculateSubtotal())});
+                        item.getQuantity(), Money.money(item.calculateSubtotal())});
             }
         }
         String currency = catalog == null ? "" : " " + catalog.currency();
-        totals.setText(preview == null ? "Basket empty" : "Subtotal " + POSScreen.money(preview.calculateSubtotal())
-                + "   Tax " + POSScreen.money(preview.calculateTax()));
-        total.setText("Total   " + (preview == null ? "0.00" : POSScreen.money(preview.calculateTotal())) + currency);
+        totals.setText(preview == null ? "Basket empty" : "Subtotal " + Money.money(preview.calculateSubtotal())
+                + "   Tax " + Money.money(preview.calculateTax()));
+        total.setText("Total   " + (preview == null ? "0.00" : Money.money(preview.calculateTotal())) + currency);
         pay.setEnabled(preview != null && !busy);
         last.setEnabled(lastReceipt != null);
     }
