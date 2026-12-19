@@ -178,6 +178,7 @@ public final class MainFrame extends JFrame {
                 new ProductManagementScreen(office, staff::get, () -> settings.getCurrency()));
         registerManagement(actions, Screen.INVENTORY, "Stock", new InventoryManagementScreen(office, staff::get));
         registerManagement(actions, Screen.EMPLOYEES, "Staff", new EmployeeManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.REPORTS, "Reports", new ReportsScreen(live.accounts(), staff::get));
         registerManagement(actions, Screen.SETTINGS, "Shop details",
                 new SettingsScreen(office, staff::get, () -> settings));
     }
