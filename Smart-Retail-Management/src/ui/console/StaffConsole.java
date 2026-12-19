@@ -6,6 +6,7 @@ import kitchen.KitchenService.PreparationTicket;
 import missing_values.InputValidator;
 import order.Order;
 import order.OrderItem;
+import order.OrderType;
 import order.OrderStatus;
 import payment.CardPayment;
 import payment.DigitalWalletPayment;
@@ -160,7 +161,8 @@ public final class StaffConsole {
         Cart cart = new Cart();
         while (true) {
             if (!cart.isEmpty()) printBasket(store.preview(session, cart));
-            String choice = read("1 Add item | 2 Change quantity | 3 Remove line | 4 Pay | 0 Cancel sale > ");
+            String choice = read("1 Add item | 2 Change quantity | 3 Remove line | 4 Pay"
+                    + " | 5 Dine-in, customer or discount | 0 Cancel sale > ");
             try {
                 switch (choice) {
                     case "1" -> addItem(session, cart);
@@ -176,6 +178,7 @@ public final class StaffConsole {
                             return;
                         }
                     }
+                    case "5" -> orderDetails(session, cart);
                     case "0" -> {
                         System.out.println("Sale cancelled. Nothing was charged.");
                         return;
@@ -187,6 +190,58 @@ public final class StaffConsole {
             } catch (IllegalArgumentException | IllegalStateException | ArithmeticException refused) {
                 System.out.println(refused.getMessage() + " The basket was kept.");
             }
+        }
+    }
+
+    /** Dine-in table, a registered customer for loyalty points, and a discount. */
+    private void orderDetails(StaffSession session, Cart cart) throws IOException {
+        if (yes("Dine in? (y/n): ")) {
+            int table = number("Table number: ");
+            if (table <= 0) throw new IllegalArgumentException("Table numbers start at 1.");
+            cart.setOrderType(OrderType.DINE_IN);
+            cart.setTableNumber(table);
+        } else {
+            cart.setOrderType(OrderType.TAKEAWAY);
+        }
+        String search = read("Customer phone or name (blank for a guest): ");
+        if (search.isBlank()) {
+            cart.setCustomerId(0);
+        } else {
+            List<LiveStore.CustomerView> found = store.findCustomers(session, search);
+            for (int i = 0; i < found.size(); i++) System.out.println((i + 1) + ". " + found.get(i));
+            int picked = found.isEmpty() ? 0 : number("Customer number (0 to register someone new): ");
+            if (picked > found.size() || picked < 0) throw new IllegalArgumentException("No such customer.");
+            LiveStore.CustomerView customer;
+            if (picked > 0) {
+                customer = found.get(picked - 1);
+            } else if (yes("Register a new customer? (y/n): ")) {
+                customer = store.registerCustomer(session, read("Full name: "), read("Phone: "),
+                        read("Email (optional): "), yes("Join the loyalty program? (y/n): "));
+            } else {
+                customer = null;
+            }
+            cart.setCustomerId(customer == null ? 0 : customer.id());
+            if (customer != null) {
+                System.out.println("Customer: " + customer);
+                if (cart.getPickupName().isBlank()) cart.setPickupName(customer.fullName());
+            }
+        }
+        List<LiveStore.DiscountView> discounts = store.catalog(session).discounts();
+        if (discounts.isEmpty()) {
+            cart.setDiscountPolicyId(0);
+            return;
+        }
+        for (int i = 0; i < discounts.size(); i++)
+            System.out.println((i + 1) + ". " + discounts.get(i)
+                    + (discounts.get(i).needsApproval() ? " - needs a manager" : ""));
+        int choice = number("Discount number (0 for none): ");
+        if (choice < 0 || choice > discounts.size()) throw new IllegalArgumentException("No such discount.");
+        cart.setDiscountPolicyId(choice == 0 ? 0 : discounts.get(choice - 1).policyId());
+        try {
+            store.preview(session, cart);
+        } catch (RuntimeException refused) {
+            cart.setDiscountPolicyId(0);
+            throw refused;
         }
     }
 
@@ -208,8 +263,10 @@ public final class StaffConsole {
             if (!item.getSpecialInstructions().isBlank()) text.append(" (").append(item.getSpecialInstructions()).append(")");
             System.out.println(text + " | " + money(item.calculateSubtotal()));
         }
-        System.out.println("Subtotal " + money(order.calculateSubtotal()) + " | Tax " + money(order.calculateTax())
-                + " | Total " + money(order.calculateTotal()));
+        String discount = order.getDiscountAmount().signum() > 0
+                ? " | Discount -" + money(order.getDiscountAmount()) : "";
+        System.out.println("Subtotal " + money(order.calculateSubtotal()) + discount + " | Tax "
+                + money(order.calculateTax()) + " | Total " + money(order.calculateTotal()));
     }
 
     private void addItem(StaffSession session, Cart cart) {
@@ -260,12 +317,13 @@ public final class StaffConsole {
     }
 
     private boolean pay(StaffSession session, Cart cart) throws IOException {
-        cart.setPickupName(read("Pickup name (optional): "));
+        String pickup = read("Pickup name (optional): ");
+        if (!pickup.isBlank()) cart.setPickupName(pickup);
         BigDecimal total = store.preview(session, cart).calculateTotal();
         System.out.println("Total due: " + money(total));
         PaymentMethod method = switch (read("1 Cash | 2 Card | 3 Wallet | 0 Back > ")) {
             case "1" -> {
-                var cash = DemoShop.cashPayment(read("Cash received: "));
+                var cash = payment.CashPayment.parse(read("Cash received: "));
                 if (cash.pay(total).getStatus() != payment.PaymentStatus.APPROVED)
                     throw new IllegalArgumentException("Not enough cash for " + money(total) + ".");
                 yield cash;
@@ -276,7 +334,14 @@ public final class StaffConsole {
             default -> null;
         };
         if (method == null) return false;
-        Receipt receipt = store.checkout(session, cart, method);
+        Receipt receipt;
+        if (store.discountNeedsApproval(session, cart)) {
+            System.out.println("This discount needs a manager or owner.");
+            receipt = store.checkout(session, cart, method, read("Approving manager or owner username: "),
+                    secret("Approver password: "));
+        } else {
+            receipt = store.checkout(session, cart, method);
+        }
         System.out.println(receipt.formatReceipt());
         return true;
     }
@@ -307,8 +372,9 @@ public final class StaffConsole {
                 return;
             }
             for (PreparationTicket ticket : board) {
-                System.out.printf("Ticket %d | Order %d | %s | %s%n", ticket.ticketId(), ticket.orderNumber(),
-                        ticket.pickupName(), stage(ticket.status()));
+                System.out.printf("Ticket %d | Order %d | %s%s | %s%n", ticket.ticketId(), ticket.orderNumber(),
+                        ticket.pickupName(), ticket.tableNumber() > 0 ? " | Table " + ticket.tableNumber() : "",
+                        stage(ticket.status()));
                 for (var line : ticket.lines()) {
                     System.out.println("   " + line.quantity().toPlainString() + " x " + line.product()
                             + (line.size().isBlank() ? "" : " " + line.size())

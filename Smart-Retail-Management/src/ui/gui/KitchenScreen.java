@@ -2,7 +2,6 @@ package ui.gui;
 
 import kitchen.KitchenService.PreparationTicket;
 import order.OrderStatus;
-import ui.console.DemoShop;
 import ui.gui.ScreenController.Screen;
 
 import javax.swing.*;
@@ -16,7 +15,7 @@ public final class KitchenScreen extends JPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final Color INK = new Color(24, 55, 49);
     private static final Color BACKGROUND = new Color(235, 233, 224);
-    /** The queue this board shows: the training shop or the saved store. */
+    /** The queue this board shows: the saved store's kitchen tickets. */
     public interface Board {
         List<PreparationTicket> preparationBoard();
         // A button from an older board must never advance the next stage.
@@ -31,13 +30,6 @@ public final class KitchenScreen extends JPanel {
     private final Lane preparing = new Lane(OrderStatus.PREPARING, "Preparing", "Mark ready", new Color(37, 86, 122));
     private final Lane ready = new Lane(OrderStatus.READY, "Ready", "Mark delivered", new Color(25, 105, 76));
     private final List<Lane> lanes = List.of(waiting, preparing, ready);
-
-    KitchenScreen(DemoShop shop, ScreenController controller) {
-        this(new Board() {
-            public List<PreparationTicket> preparationBoard() { return shop.preparationBoard(); }
-            public OrderStatus advance(int ticketId, OrderStatus shown) { return shop.advance(ticketId, shown); }
-        }, "Training", controller);
-    }
 
     KitchenScreen(Board shop, String mode, ScreenController controller) {
         super(new BorderLayout(0, 14));

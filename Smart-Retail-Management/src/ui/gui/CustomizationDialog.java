@@ -39,7 +39,7 @@ public final class CustomizationDialog extends JDialog {
         List<DrinkVariant> variants = product instanceof MenuItem drink ? drink.getAvailableVariants() : List.of();
         if (product instanceof MenuItem drink) {
             for (DrinkVariant variant : variants)
-                sizes.addItem(variant.getSizeName() + " • " + POSScreen.money(variant.getPrice()) + " " + currency);
+                sizes.addItem(variant.getSizeName() + " • " + Money.money(variant.getPrice()) + " " + currency);
             fields.add(new JLabel("Size"));
             fields.add(sizes);
             for (var group : drink.getOptionGroups()) {
@@ -48,7 +48,7 @@ public final class CustomizationDialog extends JDialog {
                     int limit = Math.min(group.getMaxSelections(), option.getMaxSelection());
                     var spinner = new JSpinner(new SpinnerNumberModel(0, 0, limit, 1));
                     extras.put(option, spinner);
-                    fields.add(new JLabel(option.getName() + " (+" + POSScreen.money(option.getExtraPrice()) + ")"));
+                    fields.add(new JLabel(option.getName() + " (+" + Money.money(option.getExtraPrice()) + ")"));
                     fields.add(spinner);
                 }
             }
