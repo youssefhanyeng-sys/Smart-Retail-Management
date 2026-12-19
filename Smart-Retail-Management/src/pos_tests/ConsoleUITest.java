@@ -27,15 +27,15 @@ public class ConsoleUITest {
                     "Sample shop created", "Signed in as Karim Cashier", "Laila Regular | 01011112222",
                     "Manager 20 off", "needs a manager", "Discount: 20.00 EGP", "Total: 96.90 EGP",
                     "Change: 103.10 EGP");
-            demo(root, "4|barista|demo1234|3|1|1|1|0|0",
-                    "Ticket 1 | Order 1 | Laila Regular | Table 7 | waiting", "now preparing",
+            demo(root, "4|barista|demo1234|3|45|45|45|0|0",
+                    "Ticket 45 | Order 48 | Laila Regular | Table 7 | waiting", "now preparing",
                     "now ready for pickup", "now handed over", "Kitchen queue empty");
-            demo(root, "4|cashier|demo1234|4|1|2|1|n|Stale|y|cashier|demo1234|4|1|2|1|n|Stale|y|manager|demo1234|0|0",
+            demo(root, "4|cashier|demo1234|4|48|76|1|n|Stale|y|cashier|demo1234|4|48|76|1|n|Stale|y|manager|demo1234|0|0",
                     "Refund due: 41.53 EGP by CASH", "A manager or owner must approve refunds", "Refunded 41.53 EGP");
             AppState sample = new FileDataStore(root.resolve("demo-data")).load();
             check(sample.getStockMovements().stream().anyMatch(m -> m.getType() == inventory.MovementType.RETURN),
                     "Refund restocked the croissant");
-            check(sample.getLoyaltyAccounts().getFirst().getPointsBalance() == 5, "Points reversed by refund");
+            check(sample.getLoyaltyMovements().getLast().getPointsChange() < 0, "Points reversed by refund");
             check(sample.validateReferences(), "Sample data consistent");
             String again = AppStartupTest.run(root, "0\n", 0, "Sample sign-ins", "--demo");
             check(!again.contains("Sample shop created"), "Sample data seeded only once");

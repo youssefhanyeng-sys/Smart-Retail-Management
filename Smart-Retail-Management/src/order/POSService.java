@@ -58,6 +58,11 @@ public final class POSService {
         int productNumber(String catalogId);
 
         boolean activeCustomer(int customerId);
+
+        /** The time stamped on a sale. A store with its own clock overrides this. */
+        default LocalDateTime now() {
+            return LocalDateTime.now();
+        }
     }
 
     // ================= ATTRIBUTES =================
@@ -391,7 +396,7 @@ public final class POSService {
         // 10. Create immutable sale
 
         LocalDateTime now =
-                LocalDateTime.now();
+                context.now();
 
         Sale sale = new Sale(
                 saleId,

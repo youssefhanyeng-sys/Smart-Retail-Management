@@ -39,7 +39,9 @@ public final class SampleData {
     public static boolean seedIfEmpty(Path directory) throws IOException {
         FileDataStore files = new FileDataStore(directory);
         if (files.exists()) return false;
-        seed(new StateCoordinator(files), Clock.systemDefaultZone());
+        StateCoordinator state = new StateCoordinator(files);
+        seed(state, Clock.systemDefaultZone());
+        seedHistory(state, Clock.systemDefaultZone());
         return true;
     }
 
@@ -106,6 +108,75 @@ public final class SampleData {
             return null;
         });
         store.registerCustomer(owner, "Laila Regular", "01011112222", "laila@example.invalid", true);
+    }
+
+    /**
+     * Two weeks of paid, handed-over sales before today and this month's running costs, so
+     * the reports, the chart and Laila's points have something to show. Each sale goes
+     * through the till with the clock set to that day.
+     */
+    public static void seedHistory(StateCoordinator state, Clock clock) throws IOException {
+        java.time.ZoneId zone = clock.getZone();
+        LocalDate today = LocalDate.now(clock);
+        LiveStore now = new LiveStore(state, clock);
+        StaffSession cashier = now.login("cashier", PASSWORD.toCharArray());
+        StaffSession barista = now.login("barista", PASSWORD.toCharArray());
+        StaffSession manager = now.login("manager", PASSWORD.toCharArray());
+        java.util.Map<String, String> ids = new java.util.HashMap<>();
+        for (var product : state.getCurrentState().getProducts()) ids.put(product.getName(), product.getProductId());
+        int laila = now.findCustomers(cashier, "Laila").getFirst().id();
+        // Opening stock two weeks ago. Stock cannot be sold before it arrives, so the past
+        // sales draw on this delivery; today's delivery from seed() stays for the demo.
+        StaffSession owner = now.login("owner", PASSWORD.toCharArray());
+        LocalDate opening = today.minusDays(14);
+        BackOffice past = new LiveStore(state, Clock.fixed(opening.atTime(7, 30).atZone(zone).toInstant(), zone))
+                .backOffice();
+        java.util.Map<String, String> stock = new java.util.HashMap<>();
+        for (var item : past.stock(owner)) stock.put(item.name(), item.id());
+        past.receiveDelivery(owner, past.suppliers(owner).getFirst().id(), "INV-0990", List.of(
+                new BackOffice.DeliveryLine(stock.get("Coffee beans"), d("1500"), d("0.58"), null),
+                new BackOffice.DeliveryLine(stock.get("Milk"), d("15000"), d("0.04"), today.plusDays(3)),
+                new BackOffice.DeliveryLine(stock.get("Vanilla syrup"), d("500"), d("0.25"), null),
+                new BackOffice.DeliveryLine(stock.get("Water bottles"), d("24"), d("4"), null)), null, "Bank transfer");
+        String[][] baskets = {
+                {"Latte", "V1"}, {"Espresso", "V2"}, {"Water", null}, {"Vanilla latte", "V1"},
+                {"Espresso", "V1"}, {"Latte", "V2"}, {"Latte", "V1"}};
+        int pick = 0;
+        for (int back = 13; back >= 1; back--) {
+            LocalDate day = today.minusDays(back);
+            int orders = 2 + (back * 7) % 4;
+            for (int n = 0; n < orders; n++) {
+                Clock at = Clock.fixed(day.atTime(8 + n * 2, 10 + n * 7).atZone(zone).toInstant(), zone);
+                LiveStore till = new LiveStore(state, at);
+                Cart cart = new Cart();
+                for (int line = 0; line <= (back + n) % 2; line++) {
+                    String[] item = baskets[pick++ % baskets.length];
+                    String variant = item[1] == null ? null : variantId(state, ids.get(item[0]), item[1]);
+                    cart.add(new Cart.Line(ids.get(item[0]), variant, java.util.Map.of(), 1, ""));
+                }
+                if ((back + n) % 3 == 0) cart.setCustomerId(laila);
+                till.checkout(cashier, cart, new payment.CashPayment(new BigDecimal("500")));
+                for (var ticket : till.kitchenBoard(barista)) {
+                    till.advanceTicket(barista, ticket.ticketId(), null);
+                    till.advanceTicket(barista, ticket.ticketId(), null);
+                    till.advanceTicket(cashier, ticket.ticketId(), null);
+                }
+            }
+        }
+        Accounts accounts = now.accounts();
+        LocalDate first = today.withDayOfMonth(1);
+        accounts.recordExpense(manager, expense_transaction_queries.Expense.Category.RENT, "Shop rent",
+                new BigDecimal("2000"), first, "Bank transfer");
+        accounts.recordExpense(manager, expense_transaction_queries.Expense.Category.UTILITIES, "Electricity and water",
+                new BigDecimal("400"), today.minusDays(Math.min(5, today.getDayOfMonth() - 1)), "Bill 2291");
+    }
+
+    /** "V1" is a drink's first size and "V2" its second, whatever IDs the menu gave them. */
+    private static String variantId(StateCoordinator state, String productId, String which) {
+        var product = state.getCurrentState().getProducts().stream()
+                .filter(p -> p.getProductId().equals(productId)).findFirst().orElseThrow();
+        var sizes = ((product.MenuItem) product).getAvailableVariants();
+        return sizes.get(Math.min(sizes.size() - 1, which.equals("V1") ? 0 : 1)).getVariantId();
     }
 
     private static BackOffice.Size size(String name, String price, String stockId, String grams) {
