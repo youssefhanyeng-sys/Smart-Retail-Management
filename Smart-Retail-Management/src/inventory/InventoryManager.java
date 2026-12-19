@@ -91,6 +91,16 @@ public final class InventoryManager {
 
     // ================= STOCK ITEM MANAGEMENT =================
 
+    public synchronized StockItem createStockItem(
+            Employee actor, String name, MeasurementUnit baseUnit,
+            BigDecimal reorderLevel, BigDecimal targetLevel, boolean perishable) {
+        requireManager(actor);
+        String id = Integer.toString(ids.nextId(IdGenerator.Category.STOCK_ITEM));
+        StockItem item = new StockItem(id, name, baseUnit, reorderLevel, targetLevel, perishable);
+        addStockItem(actor, item);
+        return item;
+    }
+
     public synchronized void addStockItem(
             Employee actor,
             StockItem item) {

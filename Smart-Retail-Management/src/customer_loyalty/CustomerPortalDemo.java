@@ -22,6 +22,8 @@ public final class CustomerPortalDemo {
             System.out.println("2. Customer login");
             System.out.println("3. Cashier - add customer");
             System.out.println("4. Cashier - list customers");
+            System.out.println("5. Save a recovery code");
+            System.out.println("6. Forgot password");
             System.out.println("0. Exit");
 
             try {
@@ -30,10 +32,12 @@ public final class CustomerPortalDemo {
                     case "2" -> logIn(auth);
                     case "3" -> addCustomer(customers);
                     case "4" -> listCustomers(customers);
+                    case "5" -> saveRecoveryCode(auth);
+                    case "6" -> resetPassword(auth);
                     case "0" -> {
                         return;
                     }
-                    default -> System.out.println("Choose an option from 0 to 4.");
+                    default -> System.out.println("Choose an option from 0 to 6.");
                 }
             } catch (NoSuchElementException e) {
                 return;
@@ -71,6 +75,33 @@ public final class CustomerPortalDemo {
         try {
             Customer customer = auth.login(email, password);
             System.out.println("Welcome, " + customer.getFullName());
+        } finally {
+            Arrays.fill(password, '\0');
+        }
+    }
+
+    private static void saveRecoveryCode(CustomerAuthService auth) {
+        String email = InputValidator.readLine("Email: ");
+        char[] current = readPassword("Current password: ");
+        String code = auth.issueRecoveryCode(email, current);
+        System.out.println("Save this one-time recovery code privately: " + code);
+    }
+
+    private static void resetPassword(CustomerAuthService auth) {
+        String email = InputValidator.readLine("Email: ");
+        String code = InputValidator.readLine("Saved recovery code: ").strip();
+        char[] password = readPassword("New password: ");
+        try {
+            char[] confirmation = readPassword("Confirm new password: ");
+            try {
+                if (!Arrays.equals(password, confirmation)) {
+                    throw new IllegalArgumentException("The passwords do not match.");
+                }
+                auth.resetPassword(email, code, password);
+                System.out.println("Password updated. Sign in with your new password.");
+            } finally {
+                Arrays.fill(confirmation, '\0');
+            }
         } finally {
             Arrays.fill(password, '\0');
         }

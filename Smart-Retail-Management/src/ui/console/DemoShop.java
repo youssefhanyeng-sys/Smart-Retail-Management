@@ -55,6 +55,11 @@ public final class DemoShop {
     private final ProductManager catalog;
     private final KitchenService kitchen;
     private final DiscountService discounts;
+    private final TrainingRules trainingRules;
+    private final String beansId;
+    private final Map<String, String> stockIds;
+    private final DrinkVariant regularVariant;
+    private final DrinkVariant largeVariant;
     private final MenuItem coffee;
     private final DrinkOption shot;
     private final List<Return> refunds = new ArrayList<>();
@@ -81,27 +86,33 @@ public final class DemoShop {
                 "owner", ZERO, today, temporaryPassword());
         var clock = Clock.systemDefaultZone();
         kitchen = new KitchenService(ids, this::authorizedId);
-        discounts = new DiscountService(new TrainingRules(), clock);
+        trainingRules = new TrainingRules();
+        discounts = new DiscountService(trainingRules, clock);
         stock = new InventoryManager(clock, ids, (actor, p) -> authorizedId(actor, p) > 0);
         catalog = new ProductManager((actor, p) -> authorizedId(actor, p) > 0);
         menu = new MenuService(catalog, stock);
-        stock.addStockItem(manager, new StockItem("beans", "Beans", MeasurementUnit.GRAM,
-                valueOf(100), valueOf(1000), false));
-        stock.addStockItem(manager, new StockItem("cookies", "Cookies", MeasurementUnit.PIECE,
-                valueOf(5), valueOf(20), false));
+        beansId = stock.createStockItem(manager, "Beans", MeasurementUnit.GRAM,
+                valueOf(100), valueOf(1000), false).getStockId();
+        String cookiesId = stock.createStockItem(manager, "Cookies", MeasurementUnit.PIECE,
+                valueOf(5), valueOf(20), false).getStockId();
+        stockIds = Map.of("beans", beansId, "cookies", cookiesId);
         receive("beans", 1000);
         receive("cookies", 20);
-        catalog.addCategory(manager, new Category("C", "Cafe", ""));
-        coffee = new MenuItem(String.valueOf(ids.nextId(PRODUCT)), "COF", "Coffee", "", "C",
-                valueOf(50), null, 3);
-        addSize("Regular", 50, 10);
-        addSize("Large", 65, 15);
-        shot = new DrinkOption("shot", "Extra shot", TEN, 1,
-                List.of(new RecipeAdjustment("beans", valueOf(5))));
-        coffee.addOptionGroup(new OptionGroup("extras", "Extras", 0, 1, false, List.of(shot)));
-        catalog.addProduct(manager, coffee);
-        catalog.addProduct(manager, new UnitProduct(String.valueOf(ids.nextId(PRODUCT)),
-                "CK", "Cookie", "", "C", valueOf(25), null, "cookies"));
+        String categoryId = catalog.createCategory(manager, ids, "Cafe", "").getCategoryId();
+        regularVariant = createSize("Regular", 50, 10);
+        largeVariant = createSize("Large", 65, 15);
+        shot = new DrinkOption(generatedId(DRINK_OPTION), "Extra shot", TEN, 1,
+                List.of(new RecipeAdjustment(beansId, valueOf(5))));
+        OptionGroup extras = new OptionGroup(
+                generatedId(OPTION_GROUP), "Extras", 0, 1, false, List.of(shot));
+        coffee = catalog.createMenuItem(manager, ids, "COF", "Coffee", "", categoryId,
+                valueOf(50), null, 3, List.of(regularVariant, largeVariant), List.of(extras));
+        catalog.createUnitProduct(manager, ids, "CK", "Cookie", "", categoryId,
+                valueOf(25), null, cookiesId);
+    }
+
+    private String generatedId(IdGenerator.Category category) {
+        return Integer.toString(ids.nextId(category));
     }
 
     private static char[] temporaryPassword() {
@@ -119,7 +130,7 @@ public final class DemoShop {
     }
 
     private final class TrainingRules implements DiscountService.Rules {
-        private final DiscountPolicy offer = new DiscountPolicy(1, "Training offer",
+        private final DiscountPolicy offer = new DiscountPolicy(ids.nextId(DISCOUNT_POLICY), "Training offer",
                 DiscountType.PERCENTAGE, TEN, ZERO, LocalDate.now().minusDays(1),
                 LocalDate.now().plusYears(1), true, true);
         public int authorizedId(Employee actor, Permission permission) {
@@ -128,27 +139,27 @@ public final class DemoShop {
         public boolean hasPermission(int id, Permission p) {
             return (id == cashierId && p == PROCESS_SALE) || (id == managerId && p == APPROVE_DISCOUNT);
         }
-        public DiscountPolicy findPolicy(int id) { return id == 1 ? offer : null; }
+        public DiscountPolicy findPolicy(int id) { return id == offer.getPolicyId() ? offer : null; }
         public BigDecimal cashierLimit(Order order) { return ZERO; }
     }
 
-    private void addSize(String size, int price, int grams) {
-        Recipe recipe = new Recipe(size, size + " coffee");
-        recipe.addIngredient(new RecipeItem("beans", valueOf(grams)));
-        coffee.addVariant(new DrinkVariant(size, size, valueOf(price), recipe));
+    private DrinkVariant createSize(String size, int price, int grams) {
+        Recipe recipe = new Recipe(generatedId(RECIPE), size + " coffee");
+        recipe.addIngredient(new RecipeItem(beansId, valueOf(grams)));
+        return new DrinkVariant(generatedId(DRINK_VARIANT), size, valueOf(price), recipe);
     }
 
     void receive(String key, int quantity) {
         if (!supplies.containsKey(key) || quantity <= 0) throw new IllegalArgumentException("Invalid delivery");
         BigDecimal cost = key.equals("beans") ? new BigDecimal("0.50") : TEN;
-        stock.addBatch(manager, new StockBatch(String.valueOf(ids.nextId(STOCK_BATCH)), key, null,
+        stock.addBatch(manager, new StockBatch(String.valueOf(ids.nextId(STOCK_BATCH)), stockIds.get(key), null,
                 valueOf(quantity), cost, LocalDate.now(), null));
     }
 
     List<String> inventory() {
         List<String> rows = new ArrayList<>();
-        supplies.forEach((key, unit) -> rows.add(key + ": " + stock.getAvailableQuantity(key)
-                + " " + unit + " | suggested reorder " + stock.suggestReorderQuantity(key)));
+        supplies.forEach((key, unit) -> rows.add(key + ": " + stock.getAvailableQuantity(stockIds.get(key))
+                + " " + unit + " | suggested reorder " + stock.suggestReorderQuantity(stockIds.get(key))));
         for (var alert : stock.getLowStockAlerts()) rows.add(alert.getMessage());
         return rows;
     }
@@ -170,7 +181,7 @@ public final class DemoShop {
     void add(Order order, String productId, int quantity, boolean large, boolean extra, String notes) {
         Product product = catalog.findProduct(productId);
         addLine(order, productId, quantity, notes,
-                product == coffee ? coffee.findVariant(large ? "Large" : "Regular") : null,
+                product == coffee ? (large ? largeVariant : regularVariant) : null,
                 product == coffee && extra ? List.of(new SelectedOption(shot, 1)) : List.of());
     }
 
@@ -191,7 +202,7 @@ public final class DemoShop {
     }
 
     public void applyOffer(Order order) {
-        if (discounts.applyDiscount(cashier, order, 1) == DiscountService.Result.APPROVAL_REQUIRED) {
+        if (discounts.applyDiscount(cashier, order, trainingRules.offer.getPolicyId()) == DiscountService.Result.APPROVAL_REQUIRED) {
             discounts.approveDiscount(manager, order);
         }
     }

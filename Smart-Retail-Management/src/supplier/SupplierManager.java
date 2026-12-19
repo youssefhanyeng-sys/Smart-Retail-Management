@@ -3,6 +3,8 @@ package supplier;
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
 
+import util.IdGenerator;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,16 @@ public final class SupplierManager {
         if (actor == null || !allowed.test(actor, Permission.MANAGE_SUPPLIERS)) {
             throw new SecurityException("Missing permission: " + Permission.MANAGE_SUPPLIERS);
         }
+    }
+
+    public synchronized Supplier createSupplier(
+            Employee actor, IdGenerator ids, String companyName, String contactPerson,
+            String phone, String email, String address, String notes) {
+        require(actor);
+        String id = Integer.toString(ids.nextId(IdGenerator.Category.SUPPLIER));
+        Supplier supplier = new Supplier(id, companyName, contactPerson, phone, email, address, notes);
+        addSupplier(actor, supplier);
+        return supplier;
     }
 
     public synchronized void addSupplier(Employee actor, Supplier supplier) {
