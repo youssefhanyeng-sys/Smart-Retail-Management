@@ -139,6 +139,7 @@ public final class BackOfficeWindowTest {
                 check(!button("Staff").isVisible() && !button("Menu setup").isVisible(), "Cashier sees back office");
                 LivePOSScreen till = screen(LivePOSScreen.class);
                 till.receiptViewer = receipt -> { };
+                till.openShift(CASHIER_SECRET.toCharArray(), BigDecimal.ZERO);
                 String latte = productId(folder, "Latte");
                 till.addLine(new Cart.Line(latte, "V2", Map.of(), 1, ""));
                 Receipt receipt = till.checkout(new CashPayment(new BigDecimal("100")));

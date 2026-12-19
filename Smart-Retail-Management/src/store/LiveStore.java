@@ -157,7 +157,11 @@ public final class LiveStore {
     // ================= MENU AND BASKET =================
 
     /** A read-only menu for a till: which products exist and whether stock allows them now. */
-    public record Catalog(MenuService menu, String currency, List<DiscountView> discounts) {
+    /**
+     * {@code pointValue} is what one loyalty point is worth at the till, or null when the shop
+     * has no active points reward.
+     */
+    public record Catalog(MenuService menu, String currency, List<DiscountView> discounts, BigDecimal pointValue) {
         public Catalog { discounts = List.copyOf(discounts); }
     }
 
@@ -183,7 +187,8 @@ public final class LiveStore {
             discounts.add(new DiscountView(policy.getPolicyId(), policy.getName(), amount,
                     policy.isRequiresApproval()));
         }
-        return new Catalog(work.menu, work.currency, discounts);
+        DiscountPolicy reward = work.pointsReward();
+        return new Catalog(work.menu, work.currency, discounts, reward == null ? null : reward.getDiscountValue());
     }
 
     /** Prices the basket against the current menu without saving anything. */
@@ -218,6 +223,16 @@ public final class LiveStore {
         Map<String, Product> products = new HashMap<>();
         for (Product product : work.data.getProducts()) products.put(product.getProductId(), product);
         for (Cart.Line line : cart.lines()) work.pos.addOrderItem(order, item(work, products, line));
+        if (cart.getPointsToRedeem() > 0 && !order.getItems().isEmpty()) {
+            if (cart.getDiscountPolicyId() > 0)
+                throw new IllegalArgumentException("Use either a discount or loyalty points, not both.");
+            DiscountPolicy reward = work.pointsReward();
+            if (reward == null) throw new IllegalStateException("This shop does not offer points rewards.");
+            LoyaltyAccount account = cart.getCustomerId() <= 0 ? null : work.loyalty.findAccount(cart.getCustomerId());
+            if (account == null) throw new IllegalArgumentException("Choose a loyalty member to use points.");
+            work.discounts.redeemPoints(work.actor, order, reward.getPolicyId(), cart.getPointsToRedeem(),
+                    account.getPointsBalance());
+        }
         if (cart.getDiscountPolicyId() > 0 && !order.getItems().isEmpty()) {
             var result = work.discounts.applyDiscount(work.actor, order, cart.getDiscountPolicyId());
             if (result == DiscountService.Result.APPROVAL_REQUIRED && approver != null) {
@@ -281,6 +296,7 @@ public final class LiveStore {
                 data.addTransaction(sale);
                 data.addReceipt(receipt);
                 work.writeBack();
+                work.loyalty.spendPoints(sale, order.getRedeemedPoints());
                 work.loyalty.awardPoints(sale);
                 return receipt;
             });

@@ -331,7 +331,7 @@ public final class StaffConsole {
                 customer = found.get(picked - 1);
             } else if (yes("Register a new customer? (y/n): ")) {
                 customer = store.registerCustomer(session, read("Full name: "), read("Phone: "),
-                        read("Email (optional): "), yes("Join the loyalty program? (y/n): "));
+                        read("Email: "), yes("Join the loyalty program? (y/n): "));
             } else {
                 customer = null;
             }

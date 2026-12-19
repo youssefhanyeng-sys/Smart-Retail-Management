@@ -207,4 +207,18 @@ Check that you accepted the invitation and authenticated with the correct GitHub
 
 ## Project setup
 
-The Java starter project is located in [Smart-Retail-Management/](Smart-Retail-Management/), with its entry point at [src/App.java](Smart-Retail-Management/src/App.java). Open that folder in VS Code with a Java JDK and the Java extensions installed. Final build and run instructions will be documented as the application develops.
+The Java starter project is located in [Smart-Retail-Management/](Smart-Retail-Management/), with its entry point at [src/App.java](Smart-Retail-Management/src/App.java). Open the repository in IntelliJ IDEA (the module already lists `lib/flatlaf-3.8.jar`) or the `Smart-Retail-Management` folder in VS Code (it picks up `lib/*.jar` by itself), with JDK 21 or newer.
+
+### Build and run from a terminal
+
+From the `Smart-Retail-Management` folder (on macOS or Linux, use `:` instead of `;` in the class path):
+
+```
+javac -d out -cp lib/flatlaf-3.8.jar @(Get-ChildItem -Recurse src -Filter *.java | % FullName)   # PowerShell
+java -cp "out;lib/flatlaf-3.8.jar" App --gui --demo
+```
+
+- `App` or `App --console`: the console till; `App --gui`: the desktop window. Both use the `data` folder (`--data-dir PATH` for another one).
+- `--demo` (with or without `--gui`): the same app on a separate `demo-data` folder, filled with a sample coffee shop the first time. Sign in as `owner`, `manager`, `cashier` or `barista`, password `demo1234`. Delete `demo-data` to start the sample again.
+- FlatLaf gives the window its modern look. Without the jar on the class path the app still runs, in the system look.
+- Tests are classes ending in `Test` with a `main` method; run them with `java -ea`.
