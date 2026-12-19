@@ -48,6 +48,7 @@ public class App {
                     throw new IllegalArgumentException("Staff recovery needs a graphical display.");
                 }
                 StateCoordinator state = new StateCoordinator(new FileDataStore(directory));
+                ui.gui.Theme.install();
                 SwingUtilities.invokeLater(() -> StaffRecoveryDialog.show(new StaffPasswordRecovery(state)));
                 return;
             }
@@ -70,6 +71,7 @@ public class App {
         boolean firstRun = state.getCurrentState().getVersion() == 0 && !store.exists();
         StoreSetup setup = new StoreSetup(state, firstRun);
         if (gui) {
+            ui.gui.Theme.install();
             var settings = setup.currentSettings();
             SwingUtilities.invokeLater(() -> new MainFrame(setup, settings).setVisible(true));
         } else {
