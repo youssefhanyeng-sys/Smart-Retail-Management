@@ -22,6 +22,11 @@ public final class TransactionManager {
                 .findFirst();
     }
 
+    /** Every saved transaction, in the order they were recorded. */
+    public List<Transaction> listAll() {
+        return List.copyOf(history.get());
+    }
+
     public List<Transaction> listTransactions(LocalDate from, LocalDate to) {
         validateDateRange(from, to);
 

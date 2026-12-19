@@ -1,5 +1,11 @@
 package persistence;
 
+import expense_transaction_queries.Expense;
+import inventory.MovementType;
+import inventory.StockAdjustment;
+import transaction.purchase.Purchase;
+import transaction.purchase.PurchaseItem;
+
 import Shifts.AuditLog;
 import authentication_and_security.EmployeeRecord;
 import Shifts.Shift;
@@ -248,12 +254,44 @@ final class SnapshotReader {
         var returns = tables.index(RETURNS, 1);
         var saleLines = tables.index(SALE_ITEMS, 1);
         var returnLines = tables.index(RETURN_ITEMS, 1);
+        var purchases = tables.index(PURCHASES, 1);
+        var purchaseLines = tables.index(PURCHASE_ITEMS, 1);
+        var adjustments = tables.index(STOCK_ADJUSTMENTS, 1);
+        var expenses = tables.index(EXPENSES, 1);
         Map<Integer, Sale> byId = new HashMap<>();
         for (Row r : tables.rows(TRANSACTIONS)) {
             var key = List.of(r.text("transactionId"));
             int id = r.number("transactionId");
             int employee = r.number("employeeId");
             var time = r.time("timestamp");
+            switch (r.text("type")) {
+                case "PURCHASE" -> {
+                    Row h = one(purchases, key);
+                    List<Row> rows = new ArrayList<>(purchaseLines.getOrDefault(key, List.of()));
+                    rows.sort(java.util.Comparator.comparingInt(l -> l.number("position")));
+                    var lines = rows.stream().map(l -> new PurchaseItem(l.text("stockId"), l.decimal("quantity"),
+                            l.decimal("unitCost"), l.date("expiryDate"))).toList();
+                    state.addTransaction(new Purchase(id, employee, time, h.text("supplierId"),
+                            h.text("invoiceNumber"), h.date("receivedDate"), lines, h.decimal("amountPaid"),
+                            h.text("paymentReference"), h.text("shiftId")));
+                    continue;
+                }
+                case "STOCK_ADJUSTMENT" -> {
+                    Row a = one(adjustments, key);
+                    state.addTransaction(new StockAdjustment(id, employee, time, a.text("stockId"),
+                            a.text("batchId"), a.decimal("quantityChange"), a.text("reason"),
+                            MovementType.valueOf(a.text("movementType")), a.decimal("recordedCost")));
+                    continue;
+                }
+                case "EXPENSE" -> {
+                    Row e = one(expenses, key);
+                    state.addTransaction(new Expense(id, employee, time,
+                            Expense.Category.valueOf(e.text("category")), e.text("description"),
+                            e.decimal("amount"), e.date("date"), e.text("paymentReference")));
+                    continue;
+                }
+                default -> { }
+            }
             Row p = one(payments, key);
             var payment = new PaymentResult(p.text("paymentId"), p.text("paymentMethod"),
                     PaymentStatus.valueOf(p.text("status")), p.decimal("requestedAmount"),

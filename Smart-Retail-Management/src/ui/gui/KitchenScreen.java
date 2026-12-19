@@ -2,7 +2,6 @@ package ui.gui;
 
 import kitchen.KitchenService.PreparationTicket;
 import order.OrderStatus;
-import ui.console.DemoShop;
 import ui.gui.ScreenController.Screen;
 
 import javax.swing.*;
@@ -16,7 +15,15 @@ public final class KitchenScreen extends JPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final Color INK = new Color(24, 55, 49);
     private static final Color BACKGROUND = new Color(235, 233, 224);
-    private final DemoShop shop;
+    /** The queue this board shows: the saved store's kitchen tickets. */
+    public interface Board {
+        List<PreparationTicket> preparationBoard();
+        // A button from an older board must never advance the next stage.
+        OrderStatus advance(int ticketId, OrderStatus displayedStatus);
+    }
+
+    private final Board shop;
+    private final String mode;
     private final ScreenController controller;
     private final JLabel summary = new JLabel();
     private final Lane waiting = new Lane(OrderStatus.PAID, "Waiting", "Start preparation", new Color(138, 81, 20));
@@ -24,9 +31,10 @@ public final class KitchenScreen extends JPanel {
     private final Lane ready = new Lane(OrderStatus.READY, "Ready", "Mark delivered", new Color(25, 105, 76));
     private final List<Lane> lanes = List.of(waiting, preparing, ready);
 
-    KitchenScreen(DemoShop shop, ScreenController controller) {
+    KitchenScreen(Board shop, String mode, ScreenController controller) {
         super(new BorderLayout(0, 14));
         this.shop = shop;
+        this.mode = mode;
         this.controller = controller;
         setOpaque(false);
         JPanel tools = new JPanel(new BorderLayout());
@@ -57,7 +65,7 @@ public final class KitchenScreen extends JPanel {
             List<PreparationTicket> tickets = shop.preparationBoard();
             for (Lane lane : lanes) lane.display(tickets);
             summary.setText(tickets.isEmpty() ? "No open tickets. Paid drinks will appear here."
-                    : "Training   •   " + tickets.size() + (tickets.size() == 1 ? " open ticket" : " open tickets"));
+                    : mode + "   •   " + tickets.size() + (tickets.size() == 1 ? " open ticket" : " open tickets"));
         } catch (SecurityException | IllegalStateException failure) {
             for (Lane lane : lanes) lane.display(List.of());
             summary.setText("Queue unavailable");

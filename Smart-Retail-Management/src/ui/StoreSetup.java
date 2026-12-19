@@ -7,8 +7,11 @@ import persistence.StateCoordinator;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalTime;
+import java.util.Currency;
 import java.util.Locale;
 import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.List;
 import product.MenuItem;
 
@@ -24,6 +27,11 @@ public final class StoreSetup {
 
     public synchronized boolean isFirstRun() {
         return firstRun;
+    }
+
+    /** Staff sign-in, sales, refunds and the kitchen queue on the same saved store. */
+    public store.LiveStore liveStore() {
+        return new store.LiveStore(state);
     }
 
     public StoreSettings currentSettings() {
@@ -53,13 +61,86 @@ public final class StoreSetup {
         return rows.isEmpty() ? List.of("No matching menu items.") : List.copyOf(rows);
     }
 
+    /** The setup field a value came from, so both interfaces can name it in the error. */
+    public enum Field {
+        CURRENCY("Currency code"), OPENING("Opening time"), CLOSING("Closing time"), TAX("Tax (%)"),
+        DISCOUNT("Maximum cashier discount (%)"), EXPIRY_DAYS("Expiry warning days");
+
+        private final String label;
+        Field(String label) { this.label = label; }
+        public String label() { return label; }
+    }
+
+    /** A setup value that cannot be used. The message starts with the field's label. */
+    public static final class InvalidSetting extends IllegalArgumentException {
+        private final Field field;
+
+        InvalidSetting(Field field, String advice) {
+            super(field.label() + ": " + advice);
+            this.field = field;
+        }
+
+        public Field field() { return field; }
+    }
+
+    private static final Pattern TIME = Pattern.compile("([01]?[0-9]|2[0-3]):([0-5][0-9])");
+
+    /**
+     * Accepts H:mm or HH:mm on a 24-hour clock. A closing time of 24:00 means
+     * midnight at the end of the day and is stored as 00:00.
+     */
+    public static LocalTime parseTime(Field field, String text) {
+        String value = text == null ? "" : text.strip();
+        if (value.equals("24:00")) {
+            if (field == Field.CLOSING) return LocalTime.MIDNIGHT;
+            throw new InvalidSetting(field, "24:00 is only valid as a closing time. Use 00:00 for midnight.");
+        }
+        Matcher time = TIME.matcher(value);
+        if (!time.matches()) {
+            throw new InvalidSetting(field, "use a 24-hour time such as 8:30, 08:30 or 22:00"
+                    + (field == Field.CLOSING ? " (24:00 means midnight)." : "."));
+        }
+        return LocalTime.of(Integer.parseInt(time.group(1)), Integer.parseInt(time.group(2)));
+    }
+
+    /** Shows a midnight closing time as 24:00, the way the owner entered it. */
+    public static String formatHours(StoreSettings settings) {
+        LocalTime closing = settings.getClosingTime();
+        return settings.getOpeningTime() + " to "
+                + (closing.equals(LocalTime.MIDNIGHT) ? "24:00" : closing.toString());
+    }
+
+    private static BigDecimal percent(Field field, String text) {
+        try {
+            BigDecimal value = new BigDecimal(text.strip());
+            if (value.signum() >= 0 && value.compareTo(BigDecimal.valueOf(100)) <= 0) return value.movePointLeft(2);
+        } catch (NumberFormatException notNumber) {
+            // Reported below with the field name.
+        }
+        throw new InvalidSetting(field, "enter a number from 0 to 100.");
+    }
+
     public static StoreSettings parse(String currency, String opening, String closing, String tax,
                                       String discount, String days, String footer, boolean loyalty) {
-        return new StoreSettings(currency.strip().toUpperCase(Locale.ROOT),
-                LocalTime.parse(opening.strip()), LocalTime.parse(closing.strip()),
-                new BigDecimal(tax.strip()).movePointLeft(2),
-                new BigDecimal(discount.strip()).movePointLeft(2),
-                Integer.parseInt(days.strip()), footer.strip(), loyalty);
+        String code = currency.strip().toUpperCase(Locale.ROOT);
+        try {
+            if (!code.matches("[A-Z]{3}")) throw new IllegalArgumentException();
+            Currency.getInstance(code);
+        } catch (IllegalArgumentException unknown) {
+            throw new InvalidSetting(Field.CURRENCY, "use a 3-letter currency code such as EGP or USD.");
+        }
+        LocalTime open = parseTime(Field.OPENING, opening);
+        LocalTime close = parseTime(Field.CLOSING, closing);
+        BigDecimal taxRate = percent(Field.TAX, tax);
+        BigDecimal maxDiscount = percent(Field.DISCOUNT, discount);
+        int warningDays;
+        try {
+            warningDays = Integer.parseInt(days.strip());
+        } catch (NumberFormatException notWhole) {
+            warningDays = -1;
+        }
+        if (warningDays < 0) throw new InvalidSetting(Field.EXPIRY_DAYS, "enter a whole number, 0 or more.");
+        return new StoreSettings(code, open, close, taxRate, maxDiscount, warningDays, footer.strip(), loyalty);
     }
 
     public synchronized void save(StoreSettings settings) throws IOException {

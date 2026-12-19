@@ -49,6 +49,7 @@ public final class FefoPlanner {
         for (StockBatch b : batches) {
             if (b.getStockId().equals(stockId)
                     && !b.isExpired(today)
+                    && !b.getReceivedDate().isAfter(today)
                     && b.getRemainingQuantity().signum() > 0) {
                 usable.add(b);
             }

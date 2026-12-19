@@ -84,19 +84,6 @@ public final class ScreenController {
         display(Screen.HOME);
     }
 
-    // Used only by the standalone in-memory training window.
-    static ScreenController training(Consumer<String> errors) {
-        return new ScreenController(false, true, new Session() {
-            private boolean active = true;
-            public boolean signedIn() { return active; }
-            public boolean allows(Permission permission) {
-                return active && (permission == PROCESS_SALE || permission == PREPARE_ORDER
-                        || permission == PROCESS_REFUND || permission == VIEW_REPORTS || permission == EXPORT_DATA);
-            }
-            public void logout() { active = false; }
-        }, errors);
-    }
-
     public ScreenController(boolean firstRun, boolean configured, Session session, Consumer<String> errors) {
         if (firstRun && configured) throw new IllegalArgumentException("Inconsistent startup state");
         this.firstRun = firstRun;

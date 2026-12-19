@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.Properties;
 
 public class FileDataStore implements DataStore {
-    private static final String SCHEMA = "3";
+    private static final String SCHEMA = "4";
     private static final String MANIFEST = "manifest.properties";
     private static final String BUSINESS = "business.properties";
     private final Path dataDirectory;
@@ -167,11 +167,11 @@ public class FileDataStore implements DataStore {
             Properties manifest = BackupManager.readProperties(directory.resolve(MANIFEST));
             String schema = manifest.getProperty("schemaVersion");
             boolean legacy = "1".equals(schema);
-            if (!legacy && !"2".equals(schema) && !SCHEMA.equals(schema)) throw new IOException("Unsupported schema");
+            if (schema == null || !schema.matches("[1-4]")) throw new IOException("Unsupported schema");
             // verify() checks every file against the manifest. Reject even checksummed
             // extensions we could silently discard on the next save.
             long fileCount = manifest.stringPropertyNames().stream().filter(k -> k.startsWith("sha256.")).count();
-            int expected = SnapshotTables.Table.values().length + 1 - (legacy ? 1 : 0);
+            int expected = SnapshotTables.Table.countIn(Integer.parseInt(schema)) + 1 - (legacy ? 1 : 0);
             if (fileCount != expected) throw new IOException("Unexpected snapshot files");
             Path file = directory.resolve(BUSINESS);
             Properties business = BackupManager.readProperties(file);

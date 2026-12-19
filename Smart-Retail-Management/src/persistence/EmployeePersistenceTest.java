@@ -187,6 +187,7 @@ public final class EmployeePersistenceTest {
         var manifest = BackupManager.readProperties(file);
         if (legacy) {
             manifest.setProperty("schemaVersion", "1");
+            SnapshotTables.dropTablesNewerThan(dir, manifest, 1);
             manifest.setProperty("sha256.shifts.csv", BackupManager.sha256(dir.resolve("shifts.csv")));
             manifest.remove("sha256.employees.csv");
             manifest.remove("rows.employees.csv");

@@ -73,6 +73,83 @@ public final class InventoryManager {
         this.allowed = Objects.requireNonNull(allowed);
     }
 
+    // ================= SHARED STATE =================
+
+    /**
+     * Loads this manager from the shop's saved records, so one command can work on
+     * the AppState it was given. Every lot is loaded, including empty, expired and
+     * future-dated ones, because refunds and write-offs must still find them. Sale
+     * and return movements rebuild the history that refunds rely on.
+     * Call this once, on a new manager, before any other method.
+     */
+    public synchronized void loadState(
+            Collection<StockItem> stockItems,
+            Collection<StockBatch> lots,
+            Collection<StockMovement> history,
+            Collection<? extends transaction.Transaction> transactions,
+            Collection<Order> orders) {
+
+        if (revision != 0 || !items.isEmpty() || !batches.isEmpty()) {
+            throw new IllegalStateException("Inventory is already loaded");
+        }
+        for (StockItem item : stockItems) {
+            if (items.putIfAbsent(item.getStockId(), item) != null) {
+                throw new IllegalArgumentException("Duplicate stock ID");
+            }
+        }
+        for (StockBatch lot : lots) {
+            if (batches.putIfAbsent(lot.getBatchId(), copy(lot)) != null) {
+                throw new IllegalArgumentException("Duplicate batch ID");
+            }
+        }
+        Map<String, List<StockMovement>> byTransaction = new HashMap<>();
+        for (StockMovement movement : history) {
+            switch (movement.getType()) {
+                case SALE, RETURN -> byTransaction
+                        .computeIfAbsent(movement.getTransactionId(), key -> new ArrayList<>())
+                        .add(movement);
+                default -> ledger.add(movement);
+            }
+        }
+        Map<Integer, Order> ordersById = new HashMap<>();
+        for (Order order : orders) ordersById.put(order.getOrderId(), order);
+        for (var transaction : transactions) {
+            List<StockMovement> moved = byTransaction.getOrDefault(
+                    Integer.toString(transaction.getTransactionId()), List.of());
+            if (transaction instanceof Sale sale) {
+                posted.put(sale.getTransactionId(), List.copyOf(moved));
+                postedOrders.add(sale.getOrderId());
+                Order order = ordersById.get(sale.getOrderId());
+                if (order != null) postedSaleOrders.put(sale.getTransactionId(), order);
+            } else if (transaction instanceof Return refund) {
+                postedReturns.put(refund.getTransactionId(), List.copyOf(moved));
+                restoredBySale.computeIfAbsent(refund.getOriginalSaleId(), key -> new ArrayList<>())
+                        .addAll(moved);
+            }
+        }
+        revision++;
+    }
+
+    /** Copies of every lot as it stands now, for writing back to the shop's records. */
+    public synchronized List<StockBatch> getBatches() {
+        List<StockBatch> result = new ArrayList<>();
+        for (StockBatch batch : batches.values()) result.add(copy(batch));
+        return result;
+    }
+
+    /** Stock items known to this manager, including any created during the command. */
+    public synchronized List<StockItem> getStockItems() {
+        return List.copyOf(items.values());
+    }
+
+    /** Every movement: purchases, waste and corrections, plus sale and return movements. */
+    public synchronized List<StockMovement> getAllMovements() {
+        List<StockMovement> result = new ArrayList<>(ledger);
+        for (List<StockMovement> moved : posted.values()) result.addAll(moved);
+        for (List<StockMovement> moved : postedReturns.values()) result.addAll(moved);
+        return result;
+    }
+
     // ================= PERMISSION VALIDATION =================
 
     private void requireManager(Employee actor) {
