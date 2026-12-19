@@ -1,5 +1,7 @@
 package transaction.purchase;
 
+import persistence.AppState;
+
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
 import inventory.InventoryManager;
@@ -24,11 +26,16 @@ public final class PurchaseService {
     private final BiPredicate<Employee, Permission> allowed;
     private final InventoryManager inventory;
     private final SupplierManager suppliers;
-    private final List<Purchase> purchases = new ArrayList<>();
+    private final AppState state;
 
-    public PurchaseService(Clock clock, IdGenerator ids,
+    /**
+     * Purchases are kept as transactions in the shop's AppState; the new lots and
+     * movements stay in the given inventory until the caller writes them back.
+     */
+    public PurchaseService(AppState state, Clock clock, IdGenerator ids,
                            BiPredicate<Employee, Permission> allowed,
                            InventoryManager inventory, SupplierManager suppliers) {
+        this.state = Objects.requireNonNull(state);
         this.clock = Objects.requireNonNull(clock);
         this.ids = Objects.requireNonNull(ids);
         this.allowed = Objects.requireNonNull(allowed);
@@ -74,13 +81,13 @@ public final class PurchaseService {
         }
 
         inventory.receivePurchase(purchase);   // validates all lines, then applies all or nothing
-        purchases.add(purchase);
+        state.addTransaction(purchase);
         return purchase;
     }
 
     private boolean isDuplicateInvoice(String supplierId, String invoiceNumber) {
         String wanted = invoiceNumber.trim();
-        for (Purchase existing : purchases) {
+        for (Purchase existing : purchases()) {
             if (existing.getSupplierId().equals(supplierId)
                     && existing.getInvoiceNumber().equalsIgnoreCase(wanted)) {
                 return true;
@@ -90,7 +97,7 @@ public final class PurchaseService {
     }
 
     public synchronized Purchase findPurchase(int transactionId) {
-        for (Purchase purchase : purchases) {
+        for (Purchase purchase : purchases()) {
             if (purchase.getTransactionId() == transactionId) {
                 return purchase;
             }
@@ -101,7 +108,12 @@ public final class PurchaseService {
     /** Committed purchase history for managers and owners. */
     public synchronized List<Purchase> getPurchaseHistory(Employee actor) {
         require(actor, Permission.RECORD_PURCHASE);
-        return List.copyOf(purchases);
+        return purchases();
+    }
+
+    private List<Purchase> purchases() {
+        return state.getTransactions().stream()
+                .filter(Purchase.class::isInstance).map(Purchase.class::cast).toList();
     }
 
     /** Movements created by one purchase (for stock/cost reports). */
