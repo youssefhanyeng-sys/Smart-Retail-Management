@@ -74,7 +74,9 @@ public final class TillWindowTest {
                 till.openShift(pw.clone(), new BigDecimal("300"));
                 check(till.shiftText().startsWith("Shift open") && till.shiftText().contains("300.00"),
                         "Banner shows the open shift: " + till.shiftText());
-                check(!button("Open shift").isShowing(), "Open shift button hidden");
+                check(find(card("POS"), JButton.class).stream().noneMatch(b -> "Open shift".equals(b.getText()))
+                        && find(card("POS"), JButton.class).stream().anyMatch(b -> "My shift".equals(b.getText())),
+                        "Banner button turns into My shift");
 
                 // Dine-in for Laila with the manager's 20 off.
                 till.addLine(new Cart.Line(latte, "V1", Map.of(), 1, ""));
@@ -147,6 +149,51 @@ public final class TillWindowTest {
                 check(calls.equals(List.of("manager")), "Approver passed on");
                 check(dialog.approverPassword.getPassword().length == 0, "Password field cleared");
                 dialog.dispose();
+            });
+
+            // Receipts and refunds: find Laila's receipts, save a copy, refund the croissant sale.
+            Path copy = root.resolve("copy.txt");
+            SwingUtilities.invokeAndWait(() -> {
+                frame.showScreen("returns");
+                check(visible("RETURNS"), "Cashier opens receipts");
+                LiveRefundScreen receipts = find(frame, LiveRefundScreen.class).getFirst();
+                check(receipts.listedReceipts() == 2, "Two receipts listed");
+                receipts.search("laila");
+                check(receipts.listedReceipts() == 2, "Search by customer name");
+                rejects(() -> receipts.search("nobody"), "No receipt", "Unknown name");
+                receipts.refresh();
+                Receipt newest = state.getCurrentState().getReceipts().stream()
+                        .max(Comparator.comparingInt(Receipt::getReceiptNumber)).orElseThrow();
+                receipts.search(Integer.toString(newest.getReceiptNumber()));
+                check(receipts.previewText().contains("Butter croissant"), "Receipt preview");
+                receipts.saveCopy(copy);
+                rejects(() -> receipts.saveCopy(copy), "already exists", "Copy over an existing file");
+                receipts.approver = quote -> new LiveRefundScreen.Approval("manager", SampleData.PASSWORD.toCharArray(), false);
+                receipts.setRefundQuantity(0, 1);
+                receipts.setReason("Dropped on the floor");
+                receipts.reviewRefund();
+            });
+            check(Files.readString(copy).contains("Butter croissant"), "Saved copy has the receipt");
+            check(state.getCurrentState().getTransactions().stream()
+                    .anyMatch(t -> t instanceof transaction.returns.Return), "Refund saved");
+
+            // My shift: expected cash, then close with a short count.
+            SwingUtilities.invokeAndWait(() -> {
+                frame.showScreen("my_shift");
+                check(visible("MY_SHIFT"), "Cashier opens My shift");
+                LiveShiftScreen myShift = find(frame, LiveShiftScreen.class).getFirst();
+                check(myShift.stateText().equals("Shift open"), "Shift shown as open");
+                var session = store.login("cashier", SampleData.PASSWORD.toCharArray());
+                BigDecimal expected = store.accounts().currentShift(session).expectedCash();
+                check(myShift.expectedText().contains(Money.money(expected)), "Expected cash " + myShift.expectedText());
+                rejects(() -> myShift.close("wrong-password".toCharArray(), expected), "", "Close with a wrong password");
+                var closed = myShift.close(SampleData.PASSWORD.toCharArray(), expected.subtract(BigDecimal.TEN));
+                check(closed.difference().compareTo(BigDecimal.TEN.negate()) == 0, "Ten short");
+                check(myShift.resultText().contains("short by 10.00"), "Result shown: " + myShift.resultText());
+                check(myShift.stateText().contains("not open"), "Shift closed");
+                frame.showScreen("pos");
+                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                check(till.shiftText().contains("not open"), "Till asks for a new shift");
                 frame.dispose();
             });
             System.out.println("Till window checks passed (" + checks + ")");

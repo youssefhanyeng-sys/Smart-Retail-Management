@@ -106,7 +106,10 @@ final class LivePOSScreen extends JPanel {
         openShift.setIcon(Icons.of(Icons.Glyph.CLOCK, 15, Color.WHITE));
         openShift.setIconTextGap(7);
         Animations.installHoverFade(openShift, Theme.INK, Theme.INK_HOVER);
-        openShift.addActionListener(e -> runAction(this::askOpenShift));
+        openShift.addActionListener(e -> runAction(() -> {
+            if (shift == null) askOpenShift();
+            else controller.navigateTo("my_shift");
+        }));
         banner.add(openShift, BorderLayout.EAST);
         return banner;
     }
@@ -468,7 +471,7 @@ final class LivePOSScreen extends JPanel {
                 ? "Shift open since " + shift.opened().format(DateTimeFormatter.ofPattern("HH:mm"))
                   + "   |   " + shift.employeeName() + "   |   float " + Money.money(shift.openingCash())
                 : "Your shift is not open. Open it with the cash in the drawer to start selling.");
-        openShift.setVisible(!open);
+        openShift.setText(open ? "My shift" : "Open shift");
     }
 
     private void requireShift() {
