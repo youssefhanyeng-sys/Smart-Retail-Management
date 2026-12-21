@@ -4,6 +4,8 @@ import authentication_and_security.StaffAdministration.Role;
 import discount.DiscountPolicy;
 import discount.DiscountType;
 import inventory.MeasurementUnit;
+import persistence.AppState;
+import persistence.DataStore;
 import persistence.FileDataStore;
 import persistence.StateCoordinator;
 import ui.StoreSetup;
@@ -39,10 +41,19 @@ public final class SampleData {
     public static boolean seedIfEmpty(Path directory) throws IOException {
         FileDataStore files = new FileDataStore(directory);
         if (files.exists()) return false;
-        StateCoordinator state = new StateCoordinator(files);
-        seed(state, Clock.systemDefaultZone());
-        seedHistory(state, Clock.systemDefaultZone());
-        return true;
+        // Keep intermediate demo days private. Only the complete sample should survive a restart.
+        StateCoordinator state = new StateCoordinator(new SampleStore());
+        Clock clock = Clock.systemDefaultZone();
+        seed(state, clock);
+        seedHistory(state, clock);
+        return files.saveIfAbsent(state.getCurrentState());
+    }
+
+    private static final class SampleStore implements DataStore {
+        private AppState latest;
+        public void save(AppState snapshot) { latest = snapshot; }
+        public AppState load() { return latest; }
+        public boolean exists() { return latest != null; }
     }
 
     /** Seeds an empty, unconfigured store. */

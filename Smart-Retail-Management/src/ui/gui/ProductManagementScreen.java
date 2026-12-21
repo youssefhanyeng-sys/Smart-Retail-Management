@@ -34,6 +34,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
     final JComboBox<SizeView> priceSize = new JComboBox<>();
     final JTextField newPrice = new JTextField(7);
     final JButton changePrice = button("Change price", this::changePrice);
+    final JButton editProduct = button("Edit", this::editSelectedProduct);
     final JButton toggle = button("Hide from till", this::toggle);
     final JButton remove = button("Remove from menu", this::remove);
 
@@ -75,6 +76,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
         selected.add(priceSize);
         selected.add(newPrice);
         selected.add(changePrice);
+        selected.add(editProduct);
         selected.add(toggle);
         selected.add(remove);
         list.add(selected, BorderLayout.SOUTH);
@@ -144,6 +146,19 @@ public class ProductManagementScreen extends BackOfficeScreen {
         add.setOpaque(false);
         add.add(form("New category", categoryName));
         add.add(button("Add category", this::addCategory));
+        add.add(button("Rename selected category", () -> {
+            CategoryView picked = categories.getSelectedValue();
+            if (picked == null) {
+                report("Select a category in the list first.", true);
+                return;
+            }
+            String next = JOptionPane.showInputDialog(this, "New name for \"" + picked.name() + "\":",
+                    "Rename category", JOptionPane.PLAIN_MESSAGE);
+            if (next != null && !next.isBlank()) {
+                save("Renamed category to " + next.strip() + ".",
+                        () -> office.renameCategory(session.get(), picked.id(), next));
+            }
+        }));
         add.add(button("Add starter categories", () -> {
             var added = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
             if (save("", () -> added.set(office.addStarterCategories(session.get()))))
@@ -198,6 +213,32 @@ public class ProductManagementScreen extends BackOfficeScreen {
     private String selectedId() {
         int row = menuTable.getSelectedRow();
         return row < 0 ? null : shown.get(menuTable.convertRowIndexToModel(row)).id();
+    }
+
+    private void editSelectedProduct() {
+        ProductView product = selected();
+        if (product == null) {
+            report("Select a menu item in the table first.", true);
+            return;
+        }
+        JTextField nameField = new JTextField(product.name(), 18);
+        JComboBox<CategoryView> catBox = new JComboBox<>();
+        for (int i = 0; i < categoryRows.size(); i++) {
+            CategoryView c = categoryRows.getElementAt(i);
+            catBox.addItem(c);
+            if (c.name().equals(product.category())) catBox.setSelectedItem(c);
+        }
+        JPanel panel = form("Name", nameField, "Category", catBox);
+        if (JOptionPane.showConfirmDialog(this, panel, "Edit menu item",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            CategoryView chosen = (CategoryView) catBox.getSelectedItem();
+            if (chosen == null) {
+                report("Choose a category first.", true);
+                return;
+            }
+            save("Updated " + nameField.getText().strip() + ".",
+                    () -> office.updateProduct(session.get(), product.id(), nameField.getText(), chosen.id()));
+        }
     }
 
     private ProductView selected() {

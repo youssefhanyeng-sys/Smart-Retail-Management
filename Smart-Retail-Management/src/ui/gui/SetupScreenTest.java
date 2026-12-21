@@ -39,6 +39,11 @@ public final class SetupScreenTest {
             SwingUtilities.invokeAndWait(() -> {
                 SetupScreen form = new SetupScreen(setup, saved::countDown);
                 form.invalidSetting = messages::add;
+                var shopEmail = java.util.Arrays.stream(form.getComponents())
+                        .filter(JTextField.class::isInstance).map(JTextField.class::cast).toList().getLast();
+                shopEmail.setText("draft@example.test");
+                check(form.hasDraft(), "Shop details alone count as unsaved input");
+                shopEmail.setText("");
                 fill(form, "EGP", "8:00", "25:00", "14", "10", "3");
                 check(messages.size() == 1 && messages.getFirst().startsWith("Closing time:"), "Closing named");
                 fill(form, "EGP", "8:00", "24:00", "14", "abc", "3");
@@ -49,6 +54,7 @@ public final class SetupScreenTest {
                         "Incomplete shop details refused: " + messages.getLast());
                 fill(form, "EGP", "2:00", "24:00", "14", "10", "3", "", "Bean Corner", "5 Nile St", "0100 000",
                         "hi@bean.example");
+                check(!shopEmail.isEnabled(), "Shop details locked during save");
             });
             check(saved.await(10, TimeUnit.SECONDS), "Valid hours not saved");
             var settings = store.load().getCoffeeShop().getSettings();

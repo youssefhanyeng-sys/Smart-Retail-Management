@@ -222,6 +222,25 @@ public final class BackOffice {
         });
     }
 
+    /** Renames an existing active category. Duplicate names are rejected. */
+    public void renameCategory(StaffSession session, String categoryId, String newName) throws IOException {
+        String clean = require(newName, "Category name");
+        state.update(data -> {
+            LiveStore.resolve(data, session, MANAGE_PRODUCTS);
+            Category target = data.getCategories().stream()
+                    .filter(c -> c.getCategoryId().equals(categoryId) && c.isActive())
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Choose a category first."));
+            for (Category other : data.getCategories()) {
+                if (other != target && other.isActive() && other.getName().equalsIgnoreCase(clean)) {
+                    throw new IllegalArgumentException("Category name: \"" + clean + "\" already exists.");
+                }
+            }
+            target.rename(clean);
+            return null;
+        });
+    }
+
     /** Adds the starter categories the store does not have yet. Returns the names added. */
     public List<String> addStarterCategories(StaffSession session) throws IOException {
         return state.update(data -> {
@@ -288,6 +307,39 @@ public final class BackOffice {
             String id = freeId("S", data.getStockItems(), StockItem::getStockId);
             data.addStockItem(new StockItem(id, clean, unit, reorderLevel, targetLevel, perishable));
             return new StockView(id, clean, unit, BigDecimal.ZERO, reorderLevel, targetLevel, perishable);
+        });
+    }
+
+    /** Updates an existing stock item's name and reorder/target thresholds. */
+    public void updateStockItem(StaffSession session, String stockId, String name, BigDecimal reorderLevel,
+                                BigDecimal targetLevel) throws IOException {
+        String clean = require(name, "Stock item name");
+        if (reorderLevel == null || reorderLevel.signum() < 0)
+            throw new IllegalArgumentException("Reorder level: enter 0 or more.");
+        if (targetLevel == null || targetLevel.compareTo(reorderLevel) < 0)
+            throw new IllegalArgumentException("Target level: enter at least the reorder level.");
+        state.update(data -> {
+            LiveStore.resolve(data, session, MANAGE_INVENTORY);
+            StockItem item = data.getStockItems().stream()
+                    .filter(s -> s.getStockId().equals(stockId))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Choose a stock item first."));
+            if (item.getBaseUnit() == MeasurementUnit.PIECE && (fractional(reorderLevel) || fractional(targetLevel)))
+                throw new IllegalArgumentException("Levels for pieces must be whole numbers.");
+            for (StockItem other : data.getStockItems()) {
+                if (other != item && other.getName().equalsIgnoreCase(clean)) {
+                    throw new IllegalArgumentException("Stock item name: \"" + clean + "\" already exists.");
+                }
+            }
+            item.setName(clean);
+            if (targetLevel.compareTo(item.getReorderLevel()) < 0) {
+                item.updateReorderLevel(reorderLevel);
+                item.updateTargetLevel(targetLevel);
+            } else {
+                item.updateTargetLevel(targetLevel);
+                item.updateReorderLevel(reorderLevel);
+            }
+            return null;
         });
     }
 
@@ -604,6 +656,26 @@ public final class BackOffice {
             } else {
                 product.setPrice(price);
             }
+            return null;
+        });
+    }
+
+    /** Updates an existing product's name and category. */
+    public void updateProduct(StaffSession session, String productId, String name, String categoryId)
+            throws IOException {
+        String clean = require(name, "Item name");
+        state.update(data -> {
+            LiveStore.resolve(data, session, MANAGE_PRODUCTS);
+            Product target = product(data, productId);
+            if (data.getCategories().stream().noneMatch(c -> c.getCategoryId().equals(categoryId) && c.isActive()))
+                throw new IllegalArgumentException("Category: choose a category first.");
+            for (Product other : data.getProducts()) {
+                if (other != target && other.isActive() && other.getName().equalsIgnoreCase(clean)) {
+                    throw new IllegalArgumentException("Name: \"" + clean + "\" is already on the menu.");
+                }
+            }
+            target.setName(clean);
+            target.setCategoryId(categoryId);
             return null;
         });
     }
