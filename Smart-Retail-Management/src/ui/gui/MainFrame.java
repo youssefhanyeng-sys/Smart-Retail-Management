@@ -180,9 +180,15 @@ public final class MainFrame extends JFrame {
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
         top.add(actions, BorderLayout.NORTH);
-        rail.add(top, BorderLayout.CENTER);
-
-        JPanel bottom = new JPanel(new GridLayout(0, 1, 0, 6));
+        // An owner sees every link; on a short window the list scrolls instead of hiding links.
+        JScrollPane navScroll = new JScrollPane(top, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        navScroll.setBorder(null);
+        navScroll.setOpaque(false);
+        navScroll.getViewport().setOpaque(false);
+        navScroll.getVerticalScrollBar().setUnitIncrement(16);
+        rail.add(navScroll, BorderLayout.CENTER);
+        JPanel bottom = new JPanel(new GridLayout(0, 1, 0, 9));
         bottom.setOpaque(false);
         bottom.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(255, 255, 255, 24)),
@@ -224,6 +230,15 @@ public final class MainFrame extends JFrame {
             login.clearFields();
             firstOwner.setVisible(!live.hasStaff());
         });
+        TodayScreen today = new TodayScreen(live, staff::get, controller);
+        register(actions, Screen.TODAY, "Today", today, () -> {
+            today.report(" ", false);
+            try {
+                today.refresh();
+            } catch (RuntimeException failure) {
+                today.report(LivePOSScreen.message(failure), true);
+            }
+        });
         till = new LivePOSScreen(live, staff::get, controller);
         register(actions, Screen.POS, "Till", till, till::refresh);
         KitchenScreen kitchen = new KitchenScreen(new KitchenScreen.Board() {
@@ -238,13 +253,18 @@ public final class MainFrame extends JFrame {
         }, "Live queue", controller);
         register(actions, Screen.KITCHEN, "Kitchen", kitchen, kitchen::refresh);
         LiveRefundScreen refunds = new LiveRefundScreen(live, staff::get, controller);
-        register(actions, Screen.RETURNS, "Refunds", refunds, refunds::refresh);
+        register(actions, Screen.RETURNS, "Receipts", refunds, refunds::refresh);
+        LiveShiftScreen myShift = new LiveShiftScreen(live, staff::get, controller);
+        register(actions, Screen.MY_SHIFT, "My shift", myShift, myShift::refresh);
 
         BackOffice office = live.backOffice();
         registerManagement(actions, Screen.PRODUCTS, "Menu setup",
                 new ProductManagementScreen(office, staff::get, () -> settings.getCurrency()));
         registerManagement(actions, Screen.INVENTORY, "Stock", new InventoryManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.SUPPLIERS, "Suppliers", new SupplierManagementScreen(office, staff::get));
         registerManagement(actions, Screen.EMPLOYEES, "Staff", new EmployeeManagementScreen(office, staff::get));
+        registerManagement(actions, Screen.SHIFTS, "Staff shifts", new ShiftManagementScreen(live.accounts(), staff::get));
+        registerManagement(actions, Screen.REPORTS, "Reports", new ReportsScreen(live.accounts(), staff::get));
         registerManagement(actions, Screen.SETTINGS, "Shop details",
                 new SettingsScreen(office, staff::get, () -> settings));
     }

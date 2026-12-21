@@ -49,6 +49,31 @@ public final class Accounts {
                 data::getStockMovements).generate(from, to);
     }
 
+    /** Net sales (before tax, after discounts and refunds) and sale count for one day. */
+    public record DaySales(LocalDate day, BigDecimal netSales, int sales) { }
+
+    /**
+     * One entry per day from {@code from} to {@code to}, both included, for the sales chart.
+     * Each day is worked out by the same engine as the report, so the bars add up to it.
+     */
+    public List<DaySales> salesByDay(StaffSession session, LocalDate from, LocalDate to) {
+        if (from == null || to == null || to.isBefore(from))
+            throw new IllegalArgumentException("Choose a start date on or before the end date.");
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > 366)
+            throw new IllegalArgumentException("Choose at most one year.");
+        AppState data = state.getCurrentState();
+        Employee actor = LiveStore.resolve(data, session, VIEW_REPORTS);
+        Workspace work = new Workspace(data, actor, clock);
+        ReportingEngine engine = new ReportingEngine(new TransactionManager(data::getTransactions), work.expenses,
+                data::getStockMovements);
+        List<DaySales> days = new java.util.ArrayList<>();
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+            FinancialReport one = engine.generate(day, day);
+            days.add(new DaySales(day, one.netSales(), one.salesCount()));
+        }
+        return days;
+    }
+
     public String currency() {
         var shop = state.getCurrentState().getCoffeeShop();
         return shop == null || shop.getSettings() == null ? "" : shop.getSettings().getCurrency();

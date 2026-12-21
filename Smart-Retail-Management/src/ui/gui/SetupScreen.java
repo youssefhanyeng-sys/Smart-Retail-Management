@@ -15,6 +15,12 @@ public class SetupScreen extends JPanel {
     private final JTextField discount = new JTextField();
     private final JTextField days = new JTextField();
     private final JTextField footer = new JTextField();
+    private final JTextField shopName = new JTextField();
+    private final JTextField address = new JTextField();
+    private final JTextField phone = new JTextField();
+    private final JTextField email = new JTextField();
+    private final JTextField[] inputs = {currency, opening, closing, tax, discount, days, footer,
+            shopName, address, phone, email};
     private final JCheckBox loyalty = new JCheckBox("Enable loyalty");
     private final JButton save = new JButton("Save settings");
     private boolean saving;
@@ -51,6 +57,10 @@ public class SetupScreen extends JPanel {
         field(c, "Maximum cashier discount (%)", discount);
         field(c, "Expiry warning days", days);
         field(c, "Receipt footer (optional)", footer);
+        field(c, "Shop name (printed on receipts)", shopName);
+        field(c, "Shop address", address);
+        field(c, "Shop phone", phone);
+        field(c, "Shop email", email);
 
         c.gridy++;
         c.gridx = 0;
@@ -95,14 +105,14 @@ public class SetupScreen extends JPanel {
     boolean isSaving() { return saving; }
 
     boolean hasDraft() {
-        for (JTextField input : new JTextField[]{currency, opening, closing, tax, discount, days, footer}) {
+        for (JTextField input : inputs) {
             if (!input.getText().isEmpty()) return true;
         }
         return loyalty.isSelected();
     }
 
     private void setFormEnabled(boolean enabled) {
-        for (JTextField input : new JTextField[]{currency, opening, closing, tax, discount, days, footer}) {
+        for (JTextField input : inputs) {
             input.setEnabled(enabled);
         }
         loyalty.setEnabled(enabled);
@@ -131,12 +141,21 @@ public class SetupScreen extends JPanel {
             invalidSetting.accept("Check the store settings and try again.");
             return;
         }
+        StoreSetup.Details details = new StoreSetup.Details(shopName.getText(), address.getText(),
+                phone.getText(), email.getText());
+        try {
+            StoreSetup.named(settings, details);
+        } catch (IllegalArgumentException incomplete) {
+            shopName.requestFocusInWindow();
+            invalidSetting.accept(incomplete.getMessage());
+            return;
+        }
         saving = true;
         setFormEnabled(false);
         save.setText("Saving…");
         new SwingWorker<Void, Void>() {
             protected Void doInBackground() throws java.io.IOException {
-                setup.save(settings);
+                setup.save(settings, details);
                 return null;
             }
 
