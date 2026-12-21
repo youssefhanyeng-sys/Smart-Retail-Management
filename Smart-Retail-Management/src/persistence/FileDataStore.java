@@ -45,6 +45,15 @@ public class FileDataStore implements DataStore {
     /** The coordinator owns version increments. Never replace an already published version. */
     @Override
     public void save(AppState state) throws IOException {
+        save(state, false);
+    }
+
+    /** Publish a complete initial store only if another launcher hasn't already created it. */
+    public boolean saveIfAbsent(AppState state) throws IOException {
+        return save(state, true);
+    }
+
+    private boolean save(AppState state, boolean initialOnly) throws IOException {
         Objects.requireNonNull(state);
         Files.createDirectories(snapshots);
         try (var channel = FileChannel.open(dataDirectory.resolve(".writer.lock"),
@@ -52,12 +61,14 @@ public class FileDataStore implements DataStore {
              var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Another writer is saving");
             AppState previous = hasPublication() ? loadPublished() : null;
+            if (initialOnly && previous != null) return false;
             if (previous != null && state.getVersion() <= previous.getVersion()) {
                 throw new IOException("Snapshot version must advance beyond " + previous.getVersion());
             }
             if (!state.validateReferences()) throw new IOException("Invalid state");
             AppState candidate = state.createSnapshot();
             publish(candidate, previous);
+            return true;
         } catch (RuntimeException failure) {
             throw new IOException("Could not save snapshot " + state.getVersion(), failure);
         }

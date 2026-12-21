@@ -38,6 +38,12 @@ public class FileDataStoreTest {
         Path root = Files.createTempDirectory("coffee-store-test-");
         try {
             roundTrip(root.resolve("shop"));
+            FileDataStore demo = new FileDataStore(root.resolve("demo"));
+            check(demo.saveIfAbsent(fixture()), "First demo publication");
+            AppState later = new AppState();
+            later.incrementVersion();
+            check(!demo.saveIfAbsent(later) && !demo.load().getReceipts().isEmpty(),
+                    "A later demo launch must preserve the published shop");
             failedPublication(root.resolve("failure"));
             invalidFiles(root.resolve("invalid"));
             System.out.println("FileDataStore checks passed");

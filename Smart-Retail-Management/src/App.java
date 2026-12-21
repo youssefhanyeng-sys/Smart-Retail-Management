@@ -73,7 +73,8 @@ public class App {
         if (gui) {
             ui.gui.Theme.install();
             var settings = setup.currentSettings();
-            SwingUtilities.invokeLater(() -> new MainFrame(setup, settings).setVisible(true));
+            SwingUtilities.invokeLater(() -> ui.gui.SplashIntro.play(
+                    () -> new MainFrame(setup, settings).setVisible(true)));
         } else {
             ConsoleUI.start(setup);
         }

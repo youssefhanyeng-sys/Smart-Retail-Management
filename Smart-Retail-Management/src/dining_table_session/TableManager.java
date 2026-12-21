@@ -18,8 +18,57 @@ public class TableManager {
     private final Clock clock;
 
     public TableManager() {
-        this(Path.of(System.getProperty("user.home"), "Library", "Application Support",
-                "SmartCoffee", "table-availability.tsv"), Clock.systemUTC());
+        this(defaultCameraFile(), Clock.systemUTC());
+    }
+
+    /** Resolves the shared TSV snapshot path for macOS (Joe's Table Camera), Windows, and Linux. */
+    public static Path defaultCameraFile() {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        Path home = Path.of(System.getProperty("user.home"));
+        if (os.contains("mac")) {
+            return home.resolve("Library").resolve("Application Support")
+                    .resolve("SmartCoffee").resolve("table-availability.tsv");
+        }
+        if (os.contains("win")) {
+            String localAppData = System.getenv("LOCALAPPDATA");
+            Path base = (localAppData != null && !localAppData.isBlank())
+                    ? Path.of(localAppData) : home.resolve("AppData").resolve("Local");
+            return base.resolve("SmartCoffee").resolve("table-availability.tsv");
+        }
+        return home.resolve(".local").resolve("share")
+                .resolve("SmartCoffee").resolve("table-availability.tsv");
+    }
+
+    public Path getCameraFile() {
+        return cameraFile;
+    }
+
+    /**
+     * Atomically writes a table-availability snapshot using Joe's TSV protocol
+     * ({@code SMART_COFFEE_TABLES\t1\t<epoch_ms>\t<LIVE|CHECKING>}).
+     */
+    public void writeAvailability(Map<Integer, CameraStatus> tables, boolean live) throws IOException {
+        Objects.requireNonNull(tables);
+        Path parent = cameraFile.getParent();
+        if (parent != null) Files.createDirectories(parent);
+        StringBuilder content = new StringBuilder();
+        content.append("SMART_COFFEE_TABLES\t1\t")
+                .append(clock.millis()).append('\t')
+                .append(live ? "LIVE" : "CHECKING").append('\n');
+        var sorted = new TreeMap<>(tables);
+        for (var entry : sorted.entrySet()) {
+            if (entry.getKey() == null || entry.getKey() <= 0 || entry.getValue() == null) continue;
+            content.append(entry.getKey()).append('\t').append(entry.getValue().name()).append('\n');
+        }
+        Path temp = cameraFile.resolveSibling(cameraFile.getFileName() + ".tmp");
+        Files.writeString(temp, content.toString(), java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            Files.move(temp, cameraFile,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException fallback) {
+            Files.move(temp, cameraFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     public TableManager(Path cameraFile, Clock clock) {

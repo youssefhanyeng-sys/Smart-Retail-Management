@@ -70,37 +70,47 @@ final class LiveRefundScreen extends JPanel {
         this.controller = controller;
         setOpaque(false);
 
-        JPanel left = new JPanel(new BorderLayout(0, 8));
-        left.setBackground(Color.WHITE);
-        left.setBorder(new EmptyBorder(16, 16, 16, 16));
+        JPanel left = Theme.card(new BorderLayout(0, 10), 16, 16);
         JPanel find = new JPanel(new BorderLayout(6, 0));
         find.setOpaque(false);
-        find.add(new JLabel("Receipt # or name"), BorderLayout.NORTH);
+        JLabel receiptLbl = new JLabel("Receipt # or name");
+        receiptLbl.setFont(Theme.font(Font.BOLD, 12.5f));
+        receiptLbl.setForeground(Theme.TEXT);
+        find.add(receiptLbl, BorderLayout.NORTH);
+        Theme.styleField(number);
         number.getAccessibleContext().setAccessibleName("Receipt number or customer");
         find.add(number, BorderLayout.CENTER);
-        JButton open = new JButton("Find");
+        JButton open = Theme.primaryButton("Find");
         open.addActionListener(e -> runAction(() -> search(number.getText())));
         number.addActionListener(e -> open.doClick());
         find.add(open, BorderLayout.EAST);
         left.add(find, BorderLayout.NORTH);
-        receipts.setCellRenderer((list, receipt, index, selected, focus) -> new DefaultListCellRenderer()
-                .getListCellRendererComponent(list, "#" + receipt.getReceiptNumber() + "   "
-                        + WHEN.format(receipt.getIssuedAt()) + "   " + receipt.getCustomerName() + "   "
-                        + Money.money(receipt.getTotal()), index, selected, focus));
+        receipts.setFixedCellHeight(38);
+        receipts.setFont(Theme.font(Font.PLAIN, 12.5f));
+        receipts.setSelectionBackground(Theme.INK_SOFT);
+        receipts.setSelectionForeground(Theme.INK);
+        receipts.setCellRenderer((list, receipt, index, selected, focus) -> {
+            JLabel row = (JLabel) new DefaultListCellRenderer()
+                    .getListCellRendererComponent(list, WHEN.format(receipt.getIssuedAt()) + "  #" + receipt.getReceiptNumber() + "   ·   "
+                            + receipt.getCustomerName() + "   ·   " + Money.money(receipt.getTotal()), index, selected, false);
+            row.setBorder(new EmptyBorder(0, 10, 0, 10));
+            return row;
+        });
         receipts.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting() && receipts.getSelectedValue() != null)
                 runAction(() -> openReceipt(receipts.getSelectedValue().getReceiptNumber()));
         });
-        JScrollPane list = new JScrollPane(receipts);
-        list.setPreferredSize(new Dimension(300, 300));
+        JScrollPane list = Theme.styleScroll(new JScrollPane(receipts));
+        list.setPreferredSize(new Dimension(280, 300));
         left.add(list, BorderLayout.CENTER);
         add(left, BorderLayout.WEST);
 
-        JPanel right = new JPanel(new BorderLayout(0, 10));
-        right.setBackground(Color.WHITE);
-        right.setBorder(new EmptyBorder(16, 16, 16, 16));
+        JPanel right = Theme.card(new BorderLayout(0, 12), 16, 18);
+        summary.setFont(Theme.font(Font.BOLD, 14f));
+        summary.setForeground(Theme.INK);
         summary.putClientProperty("html.disable", true);
         right.add(summary, BorderLayout.NORTH);
+        Theme.styleTable(items);
         JPanel receiptTab = new JPanel(new BorderLayout(0, 8));
         receiptTab.setOpaque(false);
         preview.setEditable(false);
@@ -122,11 +132,16 @@ final class LiveRefundScreen extends JPanel {
         items.setRowHeight(28);
         items.getTableHeader().setReorderingAllowed(false);
         refundTab.add(new JLabel("Type how many of each line to refund, then review."), BorderLayout.NORTH);
-        refundTab.add(new JScrollPane(items), BorderLayout.CENTER);
+        refundTab.add(Theme.styleScroll(new JScrollPane(items)), BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(8, 0));
         bottom.setOpaque(false);
-        bottom.add(new JLabel("Reason"), BorderLayout.WEST);
+        JLabel reasonLbl = new JLabel("Reason");
+        reasonLbl.setFont(Theme.font(Font.BOLD, 12.5f));
+        reasonLbl.setForeground(Theme.TEXT);
+        bottom.add(reasonLbl, BorderLayout.WEST);
+        Theme.styleField(reason);
         bottom.add(reason, BorderLayout.CENTER);
+        Theme.stylePrimaryButton(review);
         review.addActionListener(e -> runAction(this::reviewRefund));
         bottom.add(review, BorderLayout.EAST);
         refundTab.add(bottom, BorderLayout.SOUTH);

@@ -79,6 +79,7 @@ public final class BackOfficeWindowTest {
                 check(stock.stockTable.getRowCount() == 2, "Two stock items");
                 deliver(stock, "Coffee beans", "1000", "0.8", "");
                 check(stock.status.getText().contains("Add the supplier first"), "Delivery needs a supplier");
+                selectInventoryTab(stock, "Supplier");
                 stock.supplierName.setText("Bean Co");
                 stock.supplierPhone.setText("0100 111 2222");
                 click(stock, "Add supplier");
@@ -161,8 +162,14 @@ public final class BackOfficeWindowTest {
         }
     }
 
+    private static void selectInventoryTab(InventoryManagementScreen stock, String name) {
+        var tabs = find(stock, javax.swing.JTabbedPane.class).getFirst();
+        tabs.setSelectedIndex(tabs.indexOfTab(name));
+    }
+
     private static void addStock(InventoryManagementScreen stock, String name, MeasurementUnit unit, String reorder,
                                  String target, boolean perishable) {
+        selectInventoryTab(stock, "New item");
         stock.itemName.setText(name);
         stock.unit.setSelectedItem(unit);
         stock.reorder.setText(reorder);
@@ -176,6 +183,7 @@ public final class BackOfficeWindowTest {
 
     private static void deliver(InventoryManagementScreen stock, String name, String quantity, String cost,
                                 String expiry) {
+        selectInventoryTab(stock, "Delivery");
         pick(stock.deliveryItem, name + " (" + (name.equals("Croissants") ? "pcs" : "g") + ")");
         stock.quantity.setText(quantity);
         stock.unitCost.setText(cost);
