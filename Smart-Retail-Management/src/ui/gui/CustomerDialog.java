@@ -48,14 +48,19 @@ final class CustomerDialog extends JDialog {
         list.setVisibleRowCount(5);
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         find.add(new JScrollPane(list), BorderLayout.CENTER);
+        JPanel findActions = new JPanel(new GridLayout(1, 2, 8, 0));
         JButton use = new JButton("Use selected customer");
         use.addActionListener(e -> useSelected());
+        JButton edit = new JButton("Edit selected");
+        edit.addActionListener(e -> editSelected());
         list.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseClicked(java.awt.event.MouseEvent e) {
                 if (e.getClickCount() == 2) useSelected();
             }
         });
-        find.add(use, BorderLayout.SOUTH);
+        findActions.add(use);
+        findActions.add(edit);
+        find.add(findActions, BorderLayout.SOUTH);
         root.add(find, BorderLayout.NORTH);
 
         JPanel add = new JPanel(new GridLayout(0, 2, 8, 6));
@@ -90,6 +95,44 @@ final class CustomerDialog extends JDialog {
             for (CustomerView customer : store.findCustomers(session, search.getText())) results.addElement(customer);
             status.setText(results.isEmpty() ? "No customer matches. Register them below." : " ");
             if (!results.isEmpty()) list.setSelectedIndex(0);
+        } catch (RuntimeException failure) {
+            status.setText(LivePOSScreen.message(failure));
+        }
+    }
+
+    void editSelected() {
+        CustomerView selected = list.getSelectedValue();
+        if (selected == null) {
+            status.setText("Search and select a customer first.");
+            return;
+        }
+        JTextField editName = new JTextField(selected.fullName(), 18);
+        JTextField editPhone = new JTextField(selected.phone(), 18);
+        JTextField editEmail = new JTextField(selected.email(), 18);
+        JCheckBox editLoyalty = new JCheckBox("Enrolled in loyalty", selected.member());
+        if (selected.member()) editLoyalty.setEnabled(false);
+        JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
+        form.add(new JLabel("Full name"));
+        form.add(editName);
+        form.add(new JLabel("Phone"));
+        form.add(editPhone);
+        form.add(new JLabel("Email"));
+        form.add(editEmail);
+        form.add(new JLabel());
+        form.add(editLoyalty);
+        if (JOptionPane.showConfirmDialog(this, form, "Edit customer",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            CustomerView updated = store.updateCustomer(session, selected.id(),
+                    editName.getText(), editPhone.getText(), editEmail.getText(), editLoyalty.isSelected());
+            int idx = list.getSelectedIndex();
+            results.set(idx, updated);
+            list.setSelectedIndex(idx);
+            status.setText("Updated " + updated.fullName() + ".");
+        } catch (IOException failure) {
+            status.setText("Could not save customer changes. Check the data folder.");
         } catch (RuntimeException failure) {
             status.setText(LivePOSScreen.message(failure));
         }

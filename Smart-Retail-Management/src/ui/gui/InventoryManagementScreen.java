@@ -54,37 +54,98 @@ public class InventoryManagementScreen extends BackOfficeScreen {
                 }, index, selected, focus));
 
         JPanel list = section("Stock on hand");
-        list.add(new JScrollPane(stockTable), BorderLayout.CENTER);
-        list.add(new JLabel("Amounts are in grams (g), millilitres (ml) or pieces (pcs). Expired batches are not counted."),
-                BorderLayout.SOUTH);
+        stockTable.getColumnModel().getColumn(5).setCellRenderer(new StatusBadgeRenderer());
+        list.add(Theme.styleScroll(new JScrollPane(stockTable)), BorderLayout.CENTER);
+        JPanel listFooter = new JPanel(new BorderLayout(10, 0));
+        listFooter.setOpaque(false);
+        JLabel footnote = Theme.muted("Amounts are in grams (g), millilitres (ml) or pieces (pcs). Expired batches are not counted.", 12f);
+        footnote.setBorder(new javax.swing.border.EmptyBorder(4, 2, 0, 2));
+        listFooter.add(footnote, BorderLayout.CENTER);
+        JButton editStockBtn = Theme.secondaryButton("Edit selected");
+        editStockBtn.addActionListener(e -> editSelectedStock());
+        listFooter.add(editStockBtn, BorderLayout.EAST);
+        list.add(listFooter, BorderLayout.SOUTH);
 
-        JPanel side = new JPanel(new GridLayout(4, 1, 0, 12));
-        side.setOpaque(false);
-        JPanel delivery = section("Record a delivery");
+        JPanel delivery = tabPanel();
         expiry.setToolTipText("YYYY-MM-DD, for example 2027-01-31");
         delivery.add(form("Supplier", supplier, "Invoice number", invoice, "Stock item", deliveryItem,
                 "Quantity", quantity, "Cost of one unit", unitCost,
                 "Expiry date (YYYY-MM-DD)", expiry), BorderLayout.CENTER);
-        delivery.add(button("Receive delivery", this::receive), BorderLayout.SOUTH);
+        JButton receiveBtn = Theme.primaryButton("Receive delivery");
+        receiveBtn.setIcon(Icons.of(Icons.Glyph.CHECK, 15, Color.WHITE));
+        receiveBtn.setIconTextGap(7);
+        receiveBtn.addActionListener(e -> receive());
+        delivery.add(receiveBtn, BorderLayout.SOUTH);
         deliveryItem.addActionListener(e -> describeUnit());
-        JPanel create = section("New stock item");
+
+        JPanel waste = tabPanel();
+        waste.add(form("Quantity (selected item)", wasteQuantity, "Reason", wasteReason), BorderLayout.CENTER);
+        JButton wasteBtn = Theme.secondaryButton("Record waste");
+        Theme.styleDangerButton(wasteBtn);
+        wasteBtn.setIcon(Icons.of(Icons.Glyph.TRASH, 14, Theme.DANGER));
+        wasteBtn.setIconTextGap(7);
+        wasteBtn.addActionListener(e -> recordWaste());
+        waste.add(wasteBtn, BorderLayout.SOUTH);
+
+        JPanel suppliers = tabPanel();
+        suppliers.add(form("Company", supplierName, "Phone", supplierPhone), BorderLayout.CENTER);
+        JPanel supplierButtons = new JPanel(new GridLayout(0, 1, 0, 6));
+        supplierButtons.setOpaque(false);
+        JButton supplierBtn = Theme.primaryButton("Add supplier");
+        supplierBtn.setIcon(Icons.of(Icons.Glyph.PLUS, 14, Color.WHITE));
+        supplierBtn.setIconTextGap(7);
+        supplierBtn.addActionListener(e -> addSupplier());
+        supplierButtons.add(supplierBtn);
+        JButton editSupplierBtn = Theme.secondaryButton("Edit selected supplier");
+        editSupplierBtn.addActionListener(e -> editSelectedSupplier());
+        supplierButtons.add(editSupplierBtn);
+        suppliers.add(supplierButtons, BorderLayout.SOUTH);
+
+        JPanel create = tabPanel();
         create.add(form("Name", itemName, "Counted in", unit, "Reorder at", reorder,
                 "Order up to", target, "Expires", perishable), BorderLayout.CENTER);
-        create.add(button("Add stock item", this::addItem), BorderLayout.SOUTH);
-        JPanel suppliers = section("New supplier");
-        suppliers.add(form("Company", supplierName, "Phone", supplierPhone), BorderLayout.CENTER);
-        suppliers.add(button("Add supplier", this::addSupplier), BorderLayout.SOUTH);
-        JPanel waste = section("Throw away stock");
-        waste.add(form("Quantity (item above)", wasteQuantity, "Reason", wasteReason), BorderLayout.CENTER);
-        waste.add(button("Record waste", this::recordWaste), BorderLayout.SOUTH);
-        side.add(delivery);
-        side.add(waste);
-        side.add(suppliers);
-        side.add(create);
-        side.setPreferredSize(new Dimension(360, 0));
+        JButton addItemBtn = Theme.primaryButton("Add stock item");
+        addItemBtn.setIcon(Icons.of(Icons.Glyph.PLUS, 14, Color.WHITE));
+        addItemBtn.setIconTextGap(7);
+        addItemBtn.addActionListener(e -> addItem());
+        create.add(addItemBtn, BorderLayout.SOUTH);
+
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setFont(Theme.font(Font.BOLD, 12.5f));
+        tabs.addTab("Delivery", delivery);
+        tabs.addTab("Waste", waste);
+        tabs.addTab("Supplier", suppliers);
+        tabs.addTab("New item", create);
+
+        JPanel side = section("Manage inventory");
+        side.add(tabs, BorderLayout.CENTER);
+        side.setPreferredSize(new Dimension(380, 0));
 
         add(list, BorderLayout.CENTER);
         add(side, BorderLayout.EAST);
+    }
+
+    private static JPanel tabPanel() {
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
+        panel.setOpaque(false);
+        panel.setBorder(new javax.swing.border.EmptyBorder(14, 4, 4, 4));
+        return panel;
+    }
+
+    private static final class StatusBadgeRenderer extends javax.swing.table.DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                                                       boolean hasFocus, int row, int column) {
+            String text = value == null ? "" : value.toString();
+            boolean low = "Reorder".equalsIgnoreCase(text);
+            JLabel badge = Theme.pill(text, low ? Theme.WARNING : Theme.SUCCESS,
+                    low ? Theme.WARNING_BG : Theme.SUCCESS_BG);
+            JPanel cell = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
+            cell.setOpaque(true);
+            cell.setBackground(isSelected ? Theme.INK_SOFT : (row % 2 == 0 ? Theme.SURFACE : Theme.SURFACE_ALT));
+            cell.add(badge);
+            return cell;
+        }
     }
 
     @Override
@@ -114,6 +175,47 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             for (int i = 0; i < supplier.getItemCount(); i++)
                 if (supplier.getItemAt(i).id().equals(view.id())) supplier.setSelectedIndex(i);
         describeUnit();
+    }
+
+    private void editSelectedStock() {
+        int row = stockTable.getSelectedRow();
+        if (row < 0) {
+            report("Select a stock item in the table first.", true);
+            return;
+        }
+        StockView item = shown.get(stockTable.convertRowIndexToModel(row));
+        JTextField nameField = new JTextField(item.name(), 16);
+        JTextField reorderField = new JTextField(item.reorderLevel().toPlainString(), 10);
+        JTextField targetField = new JTextField(item.targetLevel().toPlainString(), 10);
+        JPanel panel = form("Name", nameField, "Reorder at (" + unitLabel(item.unit()) + ")", reorderField,
+                "Order up to (" + unitLabel(item.unit()) + ")", targetField);
+        if (JOptionPane.showConfirmDialog(this, panel, "Edit stock item",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            save("Updated " + nameField.getText().strip() + ".",
+                    () -> office.updateStockItem(session.get(), item.id(), nameField.getText(),
+                            decimal(reorderField, "Reorder at"), decimal(targetField, "Order up to")));
+        }
+    }
+
+    private void editSelectedSupplier() {
+        SupplierView picked = (SupplierView) supplier.getSelectedItem();
+        if (picked == null) {
+            report("Choose a supplier in the Delivery tab first.", true);
+            return;
+        }
+        JTextField companyField = new JTextField(picked.name(), 18);
+        JTextField contactField = new JTextField(picked.contact(), 18);
+        JTextField phoneField = new JTextField(picked.phone(), 18);
+        JTextField emailField = new JTextField(picked.email(), 18);
+        JTextField addressField = new JTextField(picked.address(), 18);
+        JPanel panel = form("Company", companyField, "Contact person", contactField,
+                "Phone", phoneField, "Email", emailField, "Address", addressField);
+        if (JOptionPane.showConfirmDialog(this, panel, "Edit supplier",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            save("Updated supplier " + companyField.getText().strip() + ".",
+                    () -> office.updateSupplier(session.get(), picked.id(), companyField.getText(),
+                            contactField.getText(), phoneField.getText(), emailField.getText(), addressField.getText()));
+        }
     }
 
     private void addSupplier() {

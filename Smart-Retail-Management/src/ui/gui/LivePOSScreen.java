@@ -36,7 +36,7 @@ import java.util.function.Supplier;
  * A cashier opens their shift before selling, so cash in the drawer can be counted at the end.
  */
 final class LivePOSScreen extends JPanel {
-    private static final Color GREEN = new Color(24, 55, 49);
+    private static final Color GREEN = Theme.INK;
     private final LiveStore store;
     private final Supplier<StaffSession> session;
     private final ScreenController controller;
@@ -44,7 +44,7 @@ final class LivePOSScreen extends JPanel {
     private final JTextField search = new JTextField();
     private final JComboBox<String> categories = new JComboBox<>();
     private final List<String> categoryIds = new ArrayList<>();
-    private final JPanel products = new JPanel(new GridLayout(0, 1, 0, 8));
+    private final JPanel products = new JPanel(new GridLayout(0, 2, 10, 10));
     private final DefaultTableModel lines = new DefaultTableModel(new String[]{"Item", "Qty", "Amount"}, 0) {
         public boolean isCellEditable(int row, int column) { return false; }
     };
@@ -57,6 +57,7 @@ final class LivePOSScreen extends JPanel {
     private final DefaultListModel<PreparationTicket> ready = new DefaultListModel<>();
     private final JList<PreparationTicket> pickups = new JList<>(ready);
     private final JLabel shiftStatus = new JLabel(" ");
+    private final Animations.PulsingDot shiftDot = new Animations.PulsingDot(Theme.WARNING);
     private final JButton openShift = new JButton("Open shift");
     private final JPanel banner = new JPanel(new BorderLayout(12, 0));
     private final JRadioButton takeaway = new JRadioButton("Takeaway", true);
@@ -94,29 +95,36 @@ final class LivePOSScreen extends JPanel {
     }
 
     private JPanel shiftBanner() {
-        banner.setBorder(new EmptyBorder(10, 16, 10, 16));
-        shiftStatus.setFont(shiftStatus.getFont().deriveFont(Font.BOLD, 14f));
-        banner.add(shiftStatus, BorderLayout.CENTER);
+        banner.setBorder(Theme.cardBorder(Theme.BORDER, 10, 10, 16));
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        left.setOpaque(false);
+        left.add(shiftDot);
+        shiftStatus.setFont(Theme.font(Font.BOLD, 13.5f));
+        left.add(shiftStatus);
+        banner.add(left, BorderLayout.CENTER);
+        Theme.stylePrimaryButton(openShift);
+        openShift.setIcon(Icons.of(Icons.Glyph.CLOCK, 15, Color.WHITE));
+        openShift.setIconTextGap(7);
+        Animations.installHoverFade(openShift, Theme.INK, Theme.INK_HOVER);
         openShift.addActionListener(e -> runAction(this::askOpenShift));
         banner.add(openShift, BorderLayout.EAST);
         return banner;
     }
 
     private static JPanel section() {
-        JPanel panel = new JPanel(new BorderLayout(0, 12));
-        panel.setBackground(Color.WHITE);
-        panel.setBorder(new EmptyBorder(16, 16, 16, 16));
-        return panel;
+        return Theme.card(new BorderLayout(0, 12), 16, 18);
     }
 
     private JPanel menuPanel() {
         JPanel panel = section();
-        JPanel filters = new JPanel(new GridLayout(0, 1, 0, 6));
+        JPanel filters = new JPanel(new GridLayout(0, 1, 0, 8));
         filters.setOpaque(false);
-        filters.add(new JLabel("Find a product by name or SKU"));
+        filters.add(Theme.heading("Menu", 15.5f, Theme.INK));
+        Theme.styleField(search);
+        search.putClientProperty("JTextField.placeholderText", "Search by name or SKU...");
+        search.getAccessibleContext().setAccessibleName("Find product");
         filters.add(search);
         filters.add(categories);
-        search.getAccessibleContext().setAccessibleName("Find product");
         search.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { displayMenu(); }
             public void removeUpdate(DocumentEvent e) { displayMenu(); }
@@ -125,23 +133,38 @@ final class LivePOSScreen extends JPanel {
         categories.addActionListener(e -> displayMenu());
         panel.add(filters, BorderLayout.NORTH);
         JPanel list = new JPanel(new BorderLayout());
-        list.setBackground(Color.WHITE);
+        list.setOpaque(false);
         products.setOpaque(false);
+        products.setBorder(new EmptyBorder(4, 0, 4, 4));
         list.add(products, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(list);
         scroll.setBorder(null);
-        scroll.setPreferredSize(new Dimension(300, 200));
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        scroll.setPreferredSize(new Dimension(320, 220));
         panel.add(scroll, BorderLayout.CENTER);
 
         JPanel handover = new JPanel(new BorderLayout(0, 6));
         handover.setOpaque(false);
-        handover.add(new JLabel("Ready for pickup"), BorderLayout.NORTH);
+        handover.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.BORDER),
+                new EmptyBorder(10, 0, 0, 0)));
+        handover.add(Theme.heading("Ready for pickup", 13.5f, Theme.INK), BorderLayout.NORTH);
         pickups.setVisibleRowCount(3);
-        pickups.setCellRenderer((list1, ticket, index, selected, focus) -> new DefaultListCellRenderer()
-                .getListCellRendererComponent(list1, "Order #" + ticket.orderNumber() + "   " + ticket.pickupName(),
-                        index, selected, focus));
-        handover.add(new JScrollPane(pickups), BorderLayout.CENTER);
-        JButton handed = new JButton("Mark handed over");
+        pickups.setFixedCellHeight(30);
+        pickups.setFont(Theme.font(Font.PLAIN, 13f));
+        pickups.setCellRenderer((list1, ticket, index, selected, focus) -> {
+            JLabel row = (JLabel) new DefaultListCellRenderer()
+                    .getListCellRendererComponent(list1, "Order #" + ticket.orderNumber() + "   ·   " + ticket.pickupName(),
+                            index, selected, false);
+            row.setBorder(new EmptyBorder(0, 10, 0, 10));
+            return row;
+        });
+        handover.add(Theme.styleScroll(new JScrollPane(pickups)), BorderLayout.CENTER);
+        JButton handed = Theme.secondaryButton("Mark handed over");
+        handed.setIcon(Icons.of(Icons.Glyph.ARROW_RIGHT, 15, Theme.INK));
+        handed.setIconTextGap(7);
         handed.addActionListener(e -> runAction(this::handOver));
         handover.add(handed, BorderLayout.SOUTH);
         panel.add(handover, BorderLayout.SOUTH);
@@ -151,36 +174,58 @@ final class LivePOSScreen extends JPanel {
     private JPanel basketPanel() {
         JPanel panel = section();
         panel.add(orderDetails(), BorderLayout.NORTH);
-        basket.setRowHeight(32);
+        Theme.styleTable(basket);
         basket.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        basket.getTableHeader().setReorderingAllowed(false);
         basket.getColumnModel().getColumn(0).setPreferredWidth(200);
-        basket.getColumnModel().getColumn(1).setMaxWidth(48);
-        basket.getColumnModel().getColumn(2).setMaxWidth(110);
-        JScrollPane scroll = new JScrollPane(basket);
-        scroll.setPreferredSize(new Dimension(300, 160));
+        basket.getColumnModel().getColumn(1).setMaxWidth(52);
+        basket.getColumnModel().getColumn(2).setMaxWidth(115);
+        JScrollPane scroll = Theme.styleScroll(new JScrollPane(basket));
+        scroll.setPreferredSize(new Dimension(320, 160));
         panel.add(scroll, BorderLayout.CENTER);
-        JPanel commands = new JPanel(new GridLayout(0, 1, 0, 6));
+        JPanel commands = new JPanel(new GridLayout(0, 1, 0, 8));
         commands.setOpaque(false);
         JPanel edit = new JPanel(new GridLayout(1, 3, 6, 0));
         edit.setOpaque(false);
         for (String text : List.of("−", "+", "Remove")) {
             JButton change = new JButton(text);
+            if ("Remove".equals(text)) {
+                Theme.styleDangerButton(change);
+                change.setIcon(Icons.of(Icons.Glyph.TRASH, 14, Theme.DANGER));
+                change.setIconTextGap(6);
+            } else {
+                Theme.styleSecondaryButton(change);
+                change.setIcon(Icons.of("+".equals(text) ? Icons.Glyph.PLUS : Icons.Glyph.MINUS, 14, Theme.INK));
+                change.setText("");
+                change.setToolTipText("+".equals(text) ? "Increase quantity" : "Decrease quantity");
+            }
             change.addActionListener(e -> runAction(() -> editLine(text)));
             edit.add(change);
         }
         commands.add(edit);
-        commands.add(totals);
-        total.setFont(total.getFont().deriveFont(Font.BOLD, 19f));
+
+        JPanel totalBox = Theme.tintedCard(new BorderLayout(0, 2), Theme.SURFACE_ALT, Theme.BORDER, 10, 10, 14);
+        totals.setFont(Theme.font(Font.PLAIN, 12.5f));
+        totals.setForeground(Theme.MUTED);
+        total.setFont(Theme.font(Font.BOLD, 20f));
         total.setForeground(GREEN);
-        commands.add(total);
-        pay.setBackground(GREEN);
-        pay.setForeground(Color.WHITE);
+        totalBox.add(totals, BorderLayout.NORTH);
+        totalBox.add(total, BorderLayout.CENTER);
+        commands.add(totalBox);
+
+        Theme.stylePrimaryButton(pay);
+        pay.setIcon(Icons.of(Icons.Glyph.CHECK, 17, Color.WHITE));
+        pay.setIconTextGap(8);
+        pay.setFont(Theme.font(Font.BOLD, 15f));
+        pay.setBorder(new EmptyBorder(12, 16, 12, 16));
+        Animations.installHoverFade(pay, Theme.INK, Theme.INK_HOVER);
         pay.addActionListener(e -> runAction(this::openCheckout));
         commands.add(pay);
+
         JPanel other = new JPanel(new GridLayout(1, 2, 6, 0));
         other.setOpaque(false);
-        JButton clear = new JButton("Clear basket");
+        JButton clear = Theme.secondaryButton("Clear basket");
+        clear.setIcon(Icons.of(Icons.Glyph.TRASH, 14, Theme.MUTED));
+        clear.setIconTextGap(6);
         clear.addActionListener(e -> runAction(() -> {
             if (hasDraft() && JOptionPane.showConfirmDialog(this, "Discard this basket?", "Clear basket",
                     JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
@@ -191,6 +236,9 @@ final class LivePOSScreen extends JPanel {
                 updateBasket();
             }
         }));
+        Theme.styleSecondaryButton(last);
+        last.setIcon(Icons.of(Icons.Glyph.RECEIPT, 14, Theme.INK));
+        last.setIconTextGap(6);
         last.addActionListener(e -> runAction(() -> receiptViewer.accept(lastReceipt)));
         other.add(clear);
         other.add(last);
@@ -412,8 +460,10 @@ final class LivePOSScreen extends JPanel {
             shift = null;
         }
         boolean open = shift != null;
-        banner.setBackground(open ? new Color(226, 238, 230) : new Color(250, 236, 205));
-        shiftStatus.setForeground(open ? GREEN : new Color(120, 70, 10));
+        banner.setBackground(open ? Theme.SUCCESS_BG : Theme.WARNING_BG);
+        banner.setBorder(Theme.cardBorder(open ? new Color(185, 222, 200) : new Color(238, 208, 146), 10, 10, 16));
+        shiftStatus.setForeground(open ? Theme.SUCCESS : Theme.WARNING);
+        shiftDot.setColor(open ? Theme.SUCCESS : Theme.WARNING);
         shiftStatus.setText(open
                 ? "Shift open since " + shift.opened().format(DateTimeFormatter.ofPattern("HH:mm"))
                   + "   |   " + shift.employeeName() + "   |   float " + Money.money(shift.openingCash())
@@ -474,15 +524,25 @@ final class LivePOSScreen extends JPanel {
                 if (index > 0 && !product.getCategoryId().equals(categoryIds.get(index))) continue;
                 String id = product.getProductId();
                 boolean available = catalog.menu().isProductAvailable(id);
-                JButton tile = new JButton(product.getName() + "    •    "
-                        + (available ? Money.money(product.getBasePrice()) + " " + catalog.currency() : "Sold out"));
+                String priceText = available ? Money.money(product.getBasePrice()) + " " + catalog.currency() : "Sold out";
+                String priceColor = available ? "#1B6E4A" : "#A62E25";
+                JButton tile = new JButton("<html><div style='padding:1px'>"
+                        + "<b style='font-size:11px;color:#183731'>" + Theme.escapeHtml(product.getName()) + "</b><br>"
+                        + "<span style='font-size:9.5px;color:" + priceColor + "'>" + Theme.escapeHtml(priceText) + "</span>"
+                        + "</div></html>");
                 tile.setName("product-" + id);
-                tile.setBackground(new Color(241, 236, 223));
+                tile.setIcon(Icons.productBadge(product.getName(), available));
+                tile.setIconTextGap(12);
+                Color restBg = available ? Theme.SURFACE_ALT : new Color(242, 239, 233);
+                tile.setBackground(restBg);
                 tile.setForeground(GREEN);
-                tile.setFont(tile.getFont().deriveFont(Font.BOLD, 16f));
+                tile.setFont(Theme.font(Font.BOLD, 14f));
                 tile.setHorizontalAlignment(SwingConstants.LEFT);
-                tile.setBorder(new EmptyBorder(20, 16, 20, 16));
+                tile.setVerticalAlignment(SwingConstants.CENTER);
+                tile.setCursor(Cursor.getPredefinedCursor(available ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+                tile.setBorder(Theme.cardBorder(available ? Theme.BORDER_STRONG : Theme.BORDER, 12, 11, 12));
                 tile.setEnabled(available);
+                if (available) Animations.installHoverFade(tile, restBg, Theme.GOLD_SOFT);
                 tile.addActionListener(e -> runAction(() -> selectProduct(product)));
                 products.add(tile);
             }
