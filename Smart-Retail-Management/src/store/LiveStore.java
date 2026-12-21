@@ -345,6 +345,21 @@ public final class LiveStore {
         });
     }
 
+    /** Updates an existing customer's profile and optionally enrols them in loyalty. */
+    public CustomerView updateCustomer(StaffSession session, int customerId, String fullName, String phone,
+                                       String email, boolean joinLoyalty) throws IOException {
+        return state.update(data -> {
+            Workspace work = new Workspace(data, resolve(data, session, PROCESS_SALE), clock);
+            if (joinLoyalty && !data.getCoffeeShop().getSettings().isLoyaltyEnabled())
+                throw new IllegalStateException("Loyalty is turned off in the shop settings.");
+            Customer customer = work.customers.saveProfile(customerId, fullName, phone, email);
+            if (joinLoyalty && work.loyalty.findAccount(customer.getCustomerId()) == null)
+                work.loyalty.enrollCustomer(customer.getCustomerId());
+            work.writeBack();
+            return view(work, customer);
+        });
+    }
+
     private static CustomerView view(Workspace work, Customer customer) {
         LoyaltyAccount account = work.loyalty.findAccount(customer.getCustomerId());
         return new CustomerView(customer.getCustomerId(), customer.getFullName(), customer.getPhone(),
