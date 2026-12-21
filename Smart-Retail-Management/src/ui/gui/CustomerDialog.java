@@ -31,6 +31,7 @@ final class CustomerDialog extends JDialog {
         this.store = store;
         this.session = session;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        Keys.closeOnEscape(this);
         JPanel root = new JPanel(new BorderLayout(0, 14));
         root.setBorder(new EmptyBorder(18, 18, 18, 18));
         setContentPane(root);

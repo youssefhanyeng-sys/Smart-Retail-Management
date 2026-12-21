@@ -21,6 +21,8 @@ public class SettingsScreen extends BackOfficeScreen {
     final JTextField phone = new JTextField(22);
     final JTextField email = new JTextField(22);
     private final JLabel rules = new JLabel();
+    final JTextField pointValue = new JTextField(8);
+    private final JLabel pointNote = new JLabel(" ");
 
     SettingsScreen(BackOffice office, Supplier<StaffSession> session, Supplier<StoreSettings> settings) {
         this.office = office;
@@ -38,6 +40,16 @@ public class SettingsScreen extends BackOfficeScreen {
         holder.setOpaque(false);
         details.setPreferredSize(new Dimension(520, 330));
         holder.add(details);
+        JPanel points = section("Loyalty points");
+        points.add(form("One point is worth", pointValue), BorderLayout.CENTER);
+        JPanel pointFoot = new JPanel(new BorderLayout(0, 8));
+        pointFoot.setOpaque(false);
+        pointFoot.add(button("Save point value", this::savePointValue), BorderLayout.NORTH);
+        pointFoot.add(pointNote, BorderLayout.CENTER);
+        points.add(pointFoot, BorderLayout.SOUTH);
+        points.setPreferredSize(new Dimension(340, 230));
+        holder.add(Box.createHorizontalStrut(16));
+        holder.add(points);
         add(holder, BorderLayout.CENTER);
     }
 
@@ -51,11 +63,23 @@ public class SettingsScreen extends BackOfficeScreen {
         StoreSettings rule = settings.get();
         rules.setText("<html><div style='width:440px'>Receipts show these details. Store rules from setup: " + rule.getCurrency() + ", open "
                 + StoreSetup.formatHours(rule) + ", tax " + percent(rule.getTaxRate()) + ".</div></html>");
+        BigDecimal value = office.pointValue(session.get());
+        pointValue.setText(value == null ? "0.00" : Money.money(value));
+        pointNote.setText("<html><div style='width:280px'>Customers earn 1 point for every 10 "
+                + rule.getCurrency() + " spent and can pay with them at the till. "
+                + (value == null ? "Points cannot be spent now; enter a value to turn this on."
+                : "100 points take " + Money.money(value.multiply(BigDecimal.valueOf(100))) + " " + rule.getCurrency()
+                + " off an order.") + " 0 stops spending.</div></html>");
         if (current.name().isEmpty()) report("Add the shop's details so receipts show your name and address.", false);
     }
 
     private static String percent(BigDecimal fraction) {
         return fraction.movePointRight(2).stripTrailingZeros().toPlainString() + "%";
+    }
+
+    void savePointValue() {
+        save("Point value saved. The till uses it from the next sale.",
+                () -> office.setPointValue(session.get(), Money.parse(pointValue.getText())));
     }
 
     private void saveDetails() {
