@@ -13,8 +13,8 @@ import java.util.List;
 /** Reads the same queue that checkout fills. No local copy of order status. */
 public final class KitchenScreen extends JPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
-    private static final Color INK = new Color(24, 55, 49);
-    private static final Color BACKGROUND = new Color(235, 233, 224);
+    private static final Color INK = Theme.INK;
+    private static final Color BACKGROUND = new Color(236, 232, 223);
     /** The queue this board shows: the saved store's kitchen tickets. */
     public interface Board {
         List<PreparationTicket> preparationBoard();
@@ -26,9 +26,10 @@ public final class KitchenScreen extends JPanel {
     private final String mode;
     private final ScreenController controller;
     private final JLabel summary = new JLabel();
-    private final Lane waiting = new Lane(OrderStatus.PAID, "Waiting", "Start preparation", new Color(138, 81, 20));
-    private final Lane preparing = new Lane(OrderStatus.PREPARING, "Preparing", "Mark ready", new Color(37, 86, 122));
-    private final Lane ready = new Lane(OrderStatus.READY, "Ready", "Mark delivered", new Color(25, 105, 76));
+    private final Animations.PulsingDot liveDot = new Animations.PulsingDot(Theme.SUCCESS);
+    private final Lane waiting = new Lane(OrderStatus.PAID, "Waiting", "Start preparation", Theme.WARNING);
+    private final Lane preparing = new Lane(OrderStatus.PREPARING, "Preparing", "Mark ready", Theme.INFO);
+    private final Lane ready = new Lane(OrderStatus.READY, "Ready", "Mark delivered", Theme.SUCCESS);
     private final List<Lane> lanes = List.of(waiting, preparing, ready);
 
     KitchenScreen(Board shop, String mode, ScreenController controller) {
@@ -37,16 +38,22 @@ public final class KitchenScreen extends JPanel {
         this.mode = mode;
         this.controller = controller;
         setOpaque(false);
-        JPanel tools = new JPanel(new BorderLayout());
-        tools.setOpaque(false);
+        JPanel tools = Theme.card(new BorderLayout(12, 0), 10, 16);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        left.setOpaque(false);
+        left.add(liveDot);
+        summary.setFont(Theme.font(Font.BOLD, 13.5f));
         summary.setForeground(INK);
         summary.putClientProperty("html.disable", true);
-        tools.add(summary, BorderLayout.CENTER);
-        JButton refresh = new JButton("Refresh queue");
+        left.add(summary);
+        tools.add(left, BorderLayout.CENTER);
+        JButton refresh = Theme.secondaryButton("Refresh queue");
+        refresh.setIcon(Icons.of(Icons.Glyph.REFRESH, 15, INK));
+        refresh.setIconTextGap(7);
         refresh.addActionListener(event -> controller.refreshCurrentScreen());
         tools.add(refresh, BorderLayout.EAST);
         add(tools, BorderLayout.NORTH);
-        JPanel board = new JPanel(new GridLayout(1, 3, 12, 0));
+        JPanel board = new JPanel(new GridLayout(1, 3, 14, 0));
         board.setOpaque(false);
         lanes.forEach(board::add);
         add(board, BorderLayout.CENTER);
@@ -109,24 +116,28 @@ public final class KitchenScreen extends JPanel {
         private final JScrollPane scroll = new JScrollPane(stack,
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 
+        private final Color accent;
+
         Lane(OrderStatus stage, String title, String command, Color color) {
             super(new BorderLayout());
             this.stage = stage;
             this.title = title;
             this.command = command;
+            this.accent = color;
             setName(stage.name());
+            setOpaque(false);
             heading.setOpaque(true);
             heading.setBackground(color);
             heading.setForeground(Color.WHITE);
-            heading.setFont(heading.getFont().deriveFont(Font.BOLD, 16f));
-            heading.setBorder(new EmptyBorder(12, 12, 12, 12));
+            heading.setFont(Theme.font(Font.BOLD, 14.5f));
+            heading.setBorder(new EmptyBorder(11, 14, 11, 14));
             add(heading, BorderLayout.NORTH);
             stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
             stack.setBackground(BACKGROUND);
-            stack.setBorder(new EmptyBorder(8, 8, 0, 8));
+            stack.setBorder(new EmptyBorder(10, 10, 10, 10));
             scroll.getViewport().setBackground(BACKGROUND);
             scroll.getVerticalScrollBar().setUnitIncrement(18);
-            scroll.setBorder(null);
+            scroll.setBorder(BorderFactory.createMatteBorder(0, 1, 1, 1, Theme.BORDER));
             scroll.setPreferredSize(new Dimension(225, 348));
             add(scroll, BorderLayout.CENTER);
         }
@@ -137,14 +148,15 @@ public final class KitchenScreen extends JPanel {
             for (var ticket : tickets) {
                 if (ticket.status() != stage) continue;
                 stack.add(card(ticket));
-                stack.add(Box.createVerticalStrut(8));
+                stack.add(Box.createVerticalStrut(10));
                 count++;
             }
-            heading.setText(title + "   " + count);
+            heading.setText(title + "  (" + count + ")");
             if (count == 0) {
-                JLabel empty = new JLabel("No tickets");
-                empty.setForeground(new Color(83, 94, 87));
-                empty.setBorder(new EmptyBorder(14, 8, 14, 8));
+                JLabel empty = new JLabel("No tickets in " + title.toLowerCase(java.util.Locale.ROOT));
+                empty.setFont(Theme.font(Font.PLAIN, 12.5f));
+                empty.setForeground(Theme.MUTED);
+                empty.setBorder(new EmptyBorder(18, 6, 18, 6));
                 stack.add(empty);
             }
             stack.revalidate();
@@ -158,15 +170,19 @@ public final class KitchenScreen extends JPanel {
                 }
             };
             panel.setName("ticket-" + ticket.ticketId());
-            panel.setBackground(Color.WHITE);
-            panel.setBorder(new EmptyBorder(12, 12, 12, 12));
-            JLabel number = new JLabel("Order #" + ticket.orderNumber() + "    ·    " + TIME.format(ticket.queuedAt()));
+            panel.setBackground(Theme.SURFACE);
+            panel.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 4, 0, 0, accent),
+                    BorderFactory.createCompoundBorder(
+                            BorderFactory.createLineBorder(Theme.BORDER, 1),
+                            new EmptyBorder(12, 12, 12, 12))));
+            JLabel number = new JLabel("Order #" + ticket.orderNumber() + "   ·   " + TIME.format(ticket.queuedAt()));
             number.setForeground(INK);
-            number.setFont(number.getFont().deriveFont(Font.BOLD, 15f));
+            number.setFont(Theme.font(Font.BOLD, 14f));
             panel.add(number, BorderLayout.NORTH);
             JTextArea items = new JTextArea(description(ticket)) {
                 @Override public Dimension getPreferredSize() {
-                    int width = Math.max(140, scroll.getViewport().getWidth() - 40);
+                    int width = Math.max(140, scroll.getViewport().getWidth() - 46);
                     var view = getUI().getRootView(this);
                     view.setSize(width, Integer.MAX_VALUE);
                     return new Dimension(1, (int) Math.ceil(view.getPreferredSpan(javax.swing.text.View.Y_AXIS)));
@@ -175,13 +191,11 @@ public final class KitchenScreen extends JPanel {
             items.setEditable(false);
             items.setLineWrap(true);
             items.setWrapStyleWord(true);
-            items.setFont(number.getFont().deriveFont(Font.PLAIN, 14f));
-            items.setForeground(INK);
+            items.setBackground(Theme.SURFACE);
+            items.setFont(Theme.font(Font.PLAIN, 13f));
+            items.setForeground(Theme.TEXT);
             panel.add(items, BorderLayout.CENTER);
-            JButton action = new JButton(command);
-            action.setBackground(INK);
-            action.setForeground(Color.WHITE);
-            action.setBorder(new EmptyBorder(9, 4, 9, 4));
+            JButton action = Theme.primaryButton(command);
             action.getAccessibleContext().setAccessibleName(command + " for order " + ticket.orderNumber());
             action.addActionListener(event -> advance(ticket, action));
             panel.add(action, BorderLayout.SOUTH);
