@@ -2,23 +2,24 @@ package transaction.returns;
 
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
-
 import inventory.InventoryManager;
-
+import kitchen.KitchenService;
 import order.Order;
 import order.OrderItem;
 import order.POSService;
-
 import transaction.sale.Sale;
 import transaction.sale.SaleItem;
 
 import java.math.BigDecimal;
 import java.util.Objects;
-import java.util.function.IntUnaryOperator;
-import java.util.function.ToIntBiFunction;
 
 public final class POSReturnContext
         implements ReturnService.Context {
+
+    /** Finds the open shift of an employee. Returns zero when there is none. */
+    public interface ActiveShift {
+        int findShiftId(int employeeId);
+    }
 
     // ================= ATTRIBUTES =================
 
@@ -26,18 +27,18 @@ public final class POSReturnContext
 
     private final InventoryManager inventory;
 
-    private final ToIntBiFunction<Employee, Permission>
+    private final KitchenService.StaffAccess
             authorization;
 
-    private final IntUnaryOperator activeShift;
+    private final ActiveShift activeShift;
 
     // ================= CONSTRUCTOR =================
 
     public POSReturnContext(
             POSService pos,
             InventoryManager inventory,
-            ToIntBiFunction<Employee, Permission> authorization,
-            IntUnaryOperator activeShift) {
+            KitchenService.StaffAccess authorization,
+            ActiveShift activeShift) {
 
         this.pos = Objects.requireNonNull(pos);
 
@@ -89,7 +90,7 @@ public final class POSReturnContext
         }
 
         int employeeId =
-                authorization.applyAsInt(
+                authorization.authorizedId(
                         employee,
                         permission
                 );
@@ -117,7 +118,7 @@ public final class POSReturnContext
         }
 
         int shiftId =
-                activeShift.applyAsInt(employeeId);
+                activeShift.findShiftId(employeeId);
 
         if (shiftId <= 0) {
 

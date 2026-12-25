@@ -25,8 +25,48 @@ public final class DiscountService {
 
     public enum Result { APPLIED, APPROVAL_REQUIRED }
 
-    private record Decision(DiscountPolicy policy, BigDecimal amount, long revision,
-                            int approverId, boolean pending, int points) {
+    private static class Decision {
+        private final DiscountPolicy policy;
+        private final BigDecimal amount;
+        private final long revision;
+        private final int approverId;
+        private final boolean pending;
+        private final int points;
+
+        private Decision(DiscountPolicy policy, BigDecimal amount, long revision, int approverId,
+                boolean pending, int points) {
+            this.policy = policy;
+            this.amount = amount;
+            this.revision = revision;
+            this.approverId = approverId;
+            this.pending = pending;
+            this.points = points;
+        }
+
+        public DiscountPolicy getPolicy() {
+            return policy;
+        }
+
+        public BigDecimal getAmount() {
+            return amount;
+        }
+
+        public long getRevision() {
+            return revision;
+        }
+
+        public int getApproverId() {
+            return approverId;
+        }
+
+        public boolean isPending() {
+            return pending;
+        }
+
+        public int getPoints() {
+            return points;
+        }
+
         Decision(DiscountPolicy policy, BigDecimal amount, long revision, int approverId, boolean pending) {
             this(policy, amount, revision, approverId, pending, 0);
         }
@@ -117,16 +157,16 @@ public final class DiscountService {
     }
 
     private boolean currentRedemption(Order order, Decision decision) {
-        DiscountPolicy policy = decision.policy();
-        return decision.revision() == order.getDiscountRevision()
+        DiscountPolicy policy = decision.getPolicy();
+        return decision.getRevision() == order.getDiscountRevision()
                 && rules.hasPermission(order.getCashierId(), Permission.PROCESS_SALE)
                 && rules.findPolicy(policy.getPolicyId()) == policy
                 && policy.isApplicable(order, LocalDate.now(clock), order.getCustomerId() > 0)
                 && order.getDiscountPolicyId() == policy.getPolicyId()
-                && order.getRedeemedPoints() == decision.points()
-                && order.getDiscountAmount().compareTo(decision.amount()) == 0
-                && pointsValue(policy, decision.points()).compareTo(decision.amount()) == 0
-                && decision.amount().compareTo(order.calculateSubtotal()) <= 0;
+                && order.getRedeemedPoints() == decision.getPoints()
+                && order.getDiscountAmount().compareTo(decision.getAmount()) == 0
+                && pointsValue(policy, decision.getPoints()).compareTo(decision.getAmount()) == 0
+                && decision.getAmount().compareTo(order.calculateSubtotal()) <= 0;
     }
 
     private void record(Order order, DiscountPolicy policy, BigDecimal amount, int approverId) {
@@ -135,12 +175,12 @@ public final class DiscountService {
     }
 
     private boolean current(Order order, Decision decision) {
-        DiscountPolicy policy = decision.policy();
-        return decision.revision() == order.getDiscountRevision()
+        DiscountPolicy policy = decision.getPolicy();
+        return decision.getRevision() == order.getDiscountRevision()
                 && rules.hasPermission(order.getCashierId(), Permission.PROCESS_SALE)
                 && rules.findPolicy(policy.getPolicyId()) == policy
                 && eligible(order, policy)
-                && policy.calculateDiscount(order).compareTo(decision.amount()) == 0;
+                && policy.calculateDiscount(order).compareTo(decision.getAmount()) == 0;
     }
 
     public void approveDiscount(Employee approver, Order order) {
@@ -150,10 +190,10 @@ public final class DiscountService {
             throw new SecurityException("A separate authorized approver is required");
         }
         Decision request = decisions.get(order);
-        if (request == null || !request.pending() || !current(order, request)) {
+        if (request == null || !request.isPending() || !current(order, request)) {
             throw new IllegalStateException("Missing or stale request");
         }
-        record(order, request.policy(), request.amount(), id);
+        record(order, request.getPolicy(), request.getAmount(), id);
     }
 
     public void removeDiscount(Order order) {
@@ -167,18 +207,18 @@ public final class DiscountService {
         Decision decision = decisions.get(order);
         if (order.getDiscountPolicyId() == 0) {
             // An edit clears the request. The draft may then proceed at full price.
-            return decision == null || decision.revision() != order.getDiscountRevision();
+            return decision == null || decision.getRevision() != order.getDiscountRevision();
         }
-        if (decision != null && decision.points() > 0) return currentRedemption(order, decision);
-        if (decision == null || decision.pending() || !current(order, decision)) return false;
-        if (order.getDiscountPolicyId() != decision.policy().getPolicyId()
-                || order.getDiscountAmount().compareTo(decision.amount()) != 0
-                || order.getDiscountApproverId() != decision.approverId()
+        if (decision != null && decision.getPoints() > 0) return currentRedemption(order, decision);
+        if (decision == null || decision.isPending() || !current(order, decision)) return false;
+        if (order.getDiscountPolicyId() != decision.getPolicy().getPolicyId()
+                || order.getDiscountAmount().compareTo(decision.getAmount()) != 0
+                || order.getDiscountApproverId() != decision.getApproverId()
                 || order.getRedeemedPoints() != 0) return false;
-        if (decision.approverId() == 0) {
-            return !requiresApproval(order, decision.policy(), decision.amount());
+        if (decision.getApproverId() == 0) {
+            return !requiresApproval(order, decision.getPolicy(), decision.getAmount());
         }
-        return rules.hasPermission(decision.approverId(), Permission.APPROVE_DISCOUNT)
-                && order.getApprovedDiscount().compareTo(decision.amount()) == 0;
+        return rules.hasPermission(decision.getApproverId(), Permission.APPROVE_DISCOUNT)
+                && order.getApprovedDiscount().compareTo(decision.getAmount()) == 0;
     }
 }

@@ -12,7 +12,7 @@ public final class SnapshotPruningTest {
             FileDataStore store = new FileDataStore(folder);
             StateCoordinator state = new StateCoordinator(store);
             int saves = FileDataStore.KEEP_BACKUPS + 10;
-            for (int i = 0; i < saves; i++) state.update(data -> null);
+            for (int i = 0; i < saves; i++) TestUpdates.update(state, data -> null);
             long snapshots;
             try (var entries = Files.list(folder.resolve("snapshots"))) {
                 snapshots = entries.count();

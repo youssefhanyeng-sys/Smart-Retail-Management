@@ -1,29 +1,36 @@
 package ui.gui;
 
 import Setup.StoreSettings;
-import dining_table_session.TableManager;
-import ui.StoreSetup;
-import ui.gui.ScreenController.Screen;
 import authentication_and_security.Permission;
 import business_errors.BusinessException;
+import dining_table_session.TableManager;
 import kitchen.KitchenService.PreparationTicket;
 import order.OrderStatus;
 import store.BackOffice;
 import store.LiveStore;
 import store.StaffSession;
-import java.io.IOException;
+import ui.StoreSetup;
+import ui.gui.ScreenController.Screen;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
-import java.util.function.Predicate;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 
 public final class MainFrame extends JFrame {
+    private static final int MAX_FEATURED = 4;
     private static final Color INK = Theme.INK;
     private static final Color PAPER = Theme.CANVAS;
     private static final Color ACCENT = Theme.GOLD;
@@ -48,18 +55,18 @@ public final class MainFrame extends JFrame {
     private final ScreenController controller;
     private final SetupScreen form;
     private final TableManagementScreen tables;
-    private final Predicate<String> confirmExit;
+    private final ConfirmQuestion confirmExit;
     private StoreSettings settings;
     private SwingWorker<List<String>, Void> menuLoad;
     // The saved store and the employee signed in at this window. Null in training.
     private final LiveStore live;
     private final StaffHolder staff = new StaffHolder();
-    private final JButton signOut = navFooterButton("Sign out", Icons.Glyph.LOGOUT, this::signOut);
+    private final JButton signOut = navFooterButton("Sign out", Icons.Glyph.LOGOUT, () -> signOut());
     private final JButton firstOwner = new JButton("Create the owner account");
-    private LivePOSScreen till;
+    private POSScreen till;
 
     /** Login runs on a worker thread, so the signed-in employee is published safely. */
-    private static final class StaffHolder implements ScreenController.Session {
+    private static final class StaffHolder implements ScreenController.Session, SessionSource {
         private volatile StaffSession current;
         public boolean signedIn() { return current != null; }
         public boolean allows(Permission permission) {
@@ -67,7 +74,7 @@ public final class MainFrame extends JFrame {
             return session != null && session.allows(permission);
         }
         public void logout() { current = null; }
-        StaffSession get() {
+        public StaffSession get() {
             StaffSession session = current;
             if (session == null) throw new SecurityException("Sign in first.");
             return session;
@@ -78,7 +85,7 @@ public final class MainFrame extends JFrame {
         this(setup, settings, null);
     }
 
-    MainFrame(StoreSetup setup, StoreSettings settings, Predicate<String> confirmExit) {
+    MainFrame(StoreSetup setup, StoreSettings settings, ConfirmQuestion confirmExit) {
         super("Smart Coffee");
         if (!SwingUtilities.isEventDispatchThread())
             throw new IllegalStateException("Create MainFrame on the Swing event dispatch thread");
@@ -90,7 +97,7 @@ public final class MainFrame extends JFrame {
         boolean firstRun = setup != null && setup.isFirstRun();
         live = setup != null ? setup.liveStore() : null;
         controller = new ScreenController(firstRun, settings != null,
-                live == null ? ScreenController.Session.GUEST : staff, status::setText);
+                live == null ? ScreenController.Session.GUEST : staff, message -> status.setText(message));
         form = firstRun ? new SetupScreen(setup, saved -> {
             this.settings = saved;
             controller.setupSaved();
@@ -195,15 +202,15 @@ public final class MainFrame extends JFrame {
                 new EmptyBorder(12, 0, 0, 0)));
         signOut.setVisible(false);
         bottom.add(signOut);
-        bottom.add(navFooterButton("Exit", Icons.Glyph.EXIT, this::closeApplication));
+        bottom.add(navFooterButton("Exit", Icons.Glyph.EXIT, () -> closeApplication()));
         rail.add(bottom, BorderLayout.SOUTH);
         root.add(rail, BorderLayout.WEST);
 
         if (form != null) register(actions, Screen.SETUP, "Store setup", form, () -> {});
         addNavCaption(actions, "EXPLORE", 0);
-        register(actions, Screen.HOME, "Home", homePanel(), this::updateHome);
-        register(actions, Screen.MENU, "Menu", menuPanel(), this::loadMenu);
-        register(actions, Screen.TABLES, "Tables", tables, tables::refresh);
+        register(actions, Screen.HOME, "Home", homePanel(), () -> updateHome());
+        register(actions, Screen.MENU, "Menu", menuPanel(), () -> loadMenu());
+        register(actions, Screen.TABLES, "Tables", tables, () -> tables.refresh());
         if (live != null) {
             addNavCaption(actions, "WORKSPACE", 12);
             registerStaffScreens(actions);
@@ -230,17 +237,17 @@ public final class MainFrame extends JFrame {
             login.clearFields();
             firstOwner.setVisible(!live.hasStaff());
         });
-        TodayScreen today = new TodayScreen(live, staff::get, controller);
+        OwnerDashboard today = new OwnerDashboard(live, staff, controller);
         register(actions, Screen.TODAY, "Today", today, () -> {
             today.report(" ", false);
             try {
                 today.refresh();
             } catch (RuntimeException failure) {
-                today.report(LivePOSScreen.message(failure), true);
+                today.report(POSScreen.message(failure), true);
             }
         });
-        till = new LivePOSScreen(live, staff::get, controller);
-        register(actions, Screen.POS, "Till", till, till::refresh);
+        till = new POSScreen(live, staff, controller);
+        register(actions, Screen.POS, "Till", till, () -> till.refresh());
         KitchenScreen kitchen = new KitchenScreen(new KitchenScreen.Board() {
             public List<PreparationTicket> preparationBoard() { return live.kitchenBoard(staff.get()); }
             public OrderStatus advance(int ticketId, OrderStatus shown) {
@@ -251,22 +258,22 @@ public final class MainFrame extends JFrame {
                 }
             }
         }, "Live queue", controller);
-        register(actions, Screen.KITCHEN, "Kitchen", kitchen, kitchen::refresh);
-        LiveRefundScreen refunds = new LiveRefundScreen(live, staff::get, controller);
-        register(actions, Screen.RETURNS, "Receipts", refunds, refunds::refresh);
-        LiveShiftScreen myShift = new LiveShiftScreen(live, staff::get, controller);
-        register(actions, Screen.MY_SHIFT, "My shift", myShift, myShift::refresh);
+        register(actions, Screen.KITCHEN, "Kitchen", kitchen, () -> kitchen.refresh());
+        ReturnManagementScreen refunds = new ReturnManagementScreen(live, staff, controller);
+        register(actions, Screen.RETURNS, "Receipts", refunds, () -> refunds.refresh());
+        MyShiftScreen myShift = new MyShiftScreen(live, staff, controller);
+        register(actions, Screen.MY_SHIFT, "My shift", myShift, () -> myShift.refresh());
 
         BackOffice office = live.backOffice();
         registerManagement(actions, Screen.PRODUCTS, "Menu setup",
-                new ProductManagementScreen(office, staff::get, () -> settings.getCurrency()));
-        registerManagement(actions, Screen.INVENTORY, "Stock", new InventoryManagementScreen(office, staff::get));
-        registerManagement(actions, Screen.SUPPLIERS, "Suppliers", new SupplierManagementScreen(office, staff::get));
-        registerManagement(actions, Screen.EMPLOYEES, "Staff", new EmployeeManagementScreen(office, staff::get));
-        registerManagement(actions, Screen.SHIFTS, "Staff shifts", new ShiftManagementScreen(live.accounts(), staff::get));
-        registerManagement(actions, Screen.REPORTS, "Reports", new ReportsScreen(live.accounts(), staff::get));
+                new ProductManagementScreen(office, staff, () -> settings));
+        registerManagement(actions, Screen.INVENTORY, "Stock", new InventoryManagementScreen(office, staff));
+        registerManagement(actions, Screen.SUPPLIERS, "Suppliers", new SupplierManagementScreen(office, staff));
+        registerManagement(actions, Screen.EMPLOYEES, "Staff", new EmployeeManagementScreen(office, staff));
+        registerManagement(actions, Screen.SHIFTS, "Staff shifts", new ShiftManagementScreen(live.accounts(), staff));
+        registerManagement(actions, Screen.REPORTS, "Reports", new ReportsScreen(live.accounts(), staff));
         registerManagement(actions, Screen.SETTINGS, "Shop details",
-                new SettingsScreen(office, staff::get, () -> settings));
+                new SettingsScreen(office, staff, () -> settings));
     }
 
     private void registerManagement(JPanel actions, Screen screen, String title, BackOfficeScreen panel) {
@@ -277,7 +284,7 @@ public final class MainFrame extends JFrame {
     }
 
     private void signOut() {
-        if (till != null && till.hasDraft() && !confirmExit.test("Discard the unpaid basket and sign out?")) return;
+        if (till != null && till.hasDraft() && !confirmExit.ask("Discard the unpaid basket and sign out?")) return;
         controller.logout();
         status.setText("Signed out.");
     }
@@ -291,7 +298,7 @@ public final class MainFrame extends JFrame {
         JPasswordField password = new JPasswordField(18);
         JPasswordField repeat = new JPasswordField(18);
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
-        for (var field : new Object[][]{{"Full name", name}, {"Phone", phone}, {"Email", email},
+        for (Object[] field : new Object[][]{{"Full name", name}, {"Phone", phone}, {"Email", email},
                 {"Username", username}, {"Password", password}, {"Repeat password", repeat}}) {
             form.add(new JLabel((String) field[0]));
             form.add((JComponent) field[1]);
@@ -301,7 +308,7 @@ public final class MainFrame extends JFrame {
             char[] secret = password.getPassword();
             char[] again = repeat.getPassword();
             try {
-                if (secret.length == 0 || !java.util.Arrays.equals(secret, again)) {
+                if (secret.length == 0 || !Arrays.equals(secret, again)) {
                     JOptionPane.showMessageDialog(this, "The passwords are empty or do not match.");
                     continue;
                 }
@@ -311,12 +318,15 @@ public final class MainFrame extends JFrame {
                 return;
             } catch (BusinessException invalid) {
                 JOptionPane.showMessageDialog(this, "Check the name, phone, email (name@example.com) and username.");
-            } catch (IOException | RuntimeException failure) {
+            } catch (IOException failure) {
+                JOptionPane.showMessageDialog(this, "Could not create the account. Check the data folder.");
+                return;
+            } catch (RuntimeException failure) {
                 JOptionPane.showMessageDialog(this, "Could not create the account. Check the data folder.");
                 return;
             } finally {
-                java.util.Arrays.fill(secret, '\0');
-                java.util.Arrays.fill(again, '\0');
+                Arrays.fill(secret, '\0');
+                Arrays.fill(again, '\0');
                 password.setText("");
                 repeat.setText("");
             }
@@ -324,21 +334,34 @@ public final class MainFrame extends JFrame {
     }
 
     private static Icons.Glyph iconFor(Screen screen) {
-        return switch (screen) {
-            case HOME -> Icons.Glyph.HOME;
-            case MENU -> Icons.Glyph.MENU;
-            case TABLES -> Icons.Glyph.TABLES;
-            case LOGIN -> Icons.Glyph.LOCK;
-            case POS -> Icons.Glyph.TILL;
-            case KITCHEN -> Icons.Glyph.KITCHEN;
-            case RETURNS -> Icons.Glyph.REFUND;
-            case PRODUCTS -> Icons.Glyph.PRODUCTS;
-            case INVENTORY -> Icons.Glyph.STOCK;
-            case EMPLOYEES -> Icons.Glyph.STAFF;
-            case SETTINGS -> Icons.Glyph.SETTINGS;
-            case SETUP -> Icons.Glyph.SETUP;
-            default -> Icons.Glyph.ARROW_RIGHT;
-        };
+        switch (screen) {
+            case HOME:
+                return Icons.Glyph.HOME;
+            case MENU:
+                return Icons.Glyph.MENU;
+            case TABLES:
+                return Icons.Glyph.TABLES;
+            case LOGIN:
+                return Icons.Glyph.LOCK;
+            case POS:
+                return Icons.Glyph.TILL;
+            case KITCHEN:
+                return Icons.Glyph.KITCHEN;
+            case RETURNS:
+                return Icons.Glyph.REFUND;
+            case PRODUCTS:
+                return Icons.Glyph.PRODUCTS;
+            case INVENTORY:
+                return Icons.Glyph.STOCK;
+            case EMPLOYEES:
+                return Icons.Glyph.STAFF;
+            case SETTINGS:
+                return Icons.Glyph.SETTINGS;
+            case SETUP:
+                return Icons.Glyph.SETUP;
+            default:
+                return Icons.Glyph.ARROW_RIGHT;
+        }
     }
 
     private static void addNavCaption(JPanel actions, String text, int topPad) {
@@ -372,7 +395,8 @@ public final class MainFrame extends JFrame {
             status.setText(" ");
             heading.setText(title);
             signOut.setVisible(live != null && staff.signedIn());
-            links.forEach((id, button) -> {
+            for (Screen id : links.keySet()) {
+                JButton button = links.get(id);
                 boolean visible = controller.checkAccess(id.name());
                 button.setVisible(visible);
                 boolean active = id == screen;
@@ -381,7 +405,7 @@ public final class MainFrame extends JFrame {
                 button.setIcon(Icons.of(iconFor(id), 17, active ? ACCENT : new Color(172, 194, 188)));
                 button.setToolTipText(active ? "Refresh this screen" : null);
                 button.repaint();
-            });
+            }
             layout.show(cards, screen.name());
             cards.playFadeIn();
             refresh.run();
@@ -570,9 +594,10 @@ public final class MainFrame extends JFrame {
         }
         featuredList.removeAll();
         try {
-            List<MenuEntry> entries = parseMenuEntries(setup.menu("")).stream()
-                    .limit(4)
-                    .toList();
+            List<MenuEntry> entries = parseMenuEntries(setup.menu(""));
+            if (entries.size() > MAX_FEATURED) {
+                entries = entries.subList(0, MAX_FEATURED);
+            }
             if (entries.isEmpty()) {
                 featuredList.add(Theme.muted("No menu items added yet.", 13f));
             } else {
@@ -659,7 +684,7 @@ public final class MainFrame extends JFrame {
                 menuLoad = null;
                 try {
                     lastMenuRows = get();
-                    menu.setListData(lastMenuRows.toArray(String[]::new));
+                    menu.setListData(lastMenuRows.toArray(new String[0]));
                     renderMenuBoard();
                     status.setText("Ask staff to confirm availability.");
                 } catch (InterruptedException interrupted) {
@@ -672,25 +697,65 @@ public final class MainFrame extends JFrame {
         menuLoad.execute();
     }
 
-    private record MenuEntry(String raw, String name, String variant, String priceLabel,
-                             java.math.BigDecimal priceValue, String category) { }
+    private static class MenuEntry {
+        private final String raw;
+        private final String name;
+        private final String variant;
+        private final String priceLabel;
+        private final BigDecimal priceValue;
+        private final String category;
+
+        private MenuEntry(String raw, String name, String variant, String priceLabel,
+                BigDecimal priceValue, String category) {
+            this.raw = raw;
+            this.name = name;
+            this.variant = variant;
+            this.priceLabel = priceLabel;
+            this.priceValue = priceValue;
+            this.category = category;
+        }
+
+        public String getRaw() {
+            return raw;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public String getVariant() {
+            return variant;
+        }
+
+        public String getPriceLabel() {
+            return priceLabel;
+        }
+
+        public BigDecimal getPriceValue() {
+            return priceValue;
+        }
+
+        public String getCategory() {
+            return category;
+        }
+    }
 
     private static List<MenuEntry> parseMenuEntries(List<String> rows) {
-        List<MenuEntry> entries = new java.util.ArrayList<>();
+        List<MenuEntry> entries = new ArrayList<>();
         for (String row : rows) {
-            if (row == null || row.isBlank() || row.toLowerCase(java.util.Locale.ROOT).contains("no matching")) {
+            if (row == null || row.isBlank() || row.toLowerCase(Locale.ROOT).contains("no matching")) {
                 continue;
             }
             String[] parts = row.split("\\|");
             String name = parts[0].strip();
             String variant = parts.length >= 3 ? parts[1].strip() : "";
             String priceLabel = parts.length >= 2 ? parts[parts.length - 1].strip() : "";
-            java.math.BigDecimal price = java.math.BigDecimal.ZERO;
+            BigDecimal price = BigDecimal.ZERO;
             String numeric = priceLabel.replaceAll("[^0-9.]", "");
             if (!numeric.isEmpty()) {
-                try { price = new java.math.BigDecimal(numeric); } catch (NumberFormatException ignored) { }
+                try { price = new BigDecimal(numeric); } catch (NumberFormatException ignored) { }
             }
-            String lower = name.toLowerCase(java.util.Locale.ROOT);
+            String lower = name.toLowerCase(Locale.ROOT);
             String category;
             if (lower.contains("croissant") || lower.contains("pastry") || lower.contains("cookie")
                     || lower.contains("brownie") || lower.contains("cake") || lower.contains("muffin")
@@ -726,21 +791,41 @@ public final class MainFrame extends JFrame {
         int sortIndex = menuSort.getSelectedIndex();
         if (sortIndex == 0) {
             // Grouped by café category
-            java.util.Map<String, List<MenuEntry>> grouped = new java.util.LinkedHashMap<>();
+            Map<String, List<MenuEntry>> grouped = new LinkedHashMap<>();
             for (String cat : List.of("Hot Coffee & Drinks", "Cold & Bottled Drinks", "Pastries & Bakery")) {
-                grouped.put(cat, new java.util.ArrayList<>());
+                grouped.put(cat, new ArrayList<>());
             }
             for (MenuEntry entry : entries) {
-                grouped.computeIfAbsent(entry.category, k -> new java.util.ArrayList<>()).add(entry);
+                grouped.get(entry.category).add(entry);
             }
-            grouped.forEach((category, items) -> {
+            for (String category : grouped.keySet()) {
+                List<MenuEntry> items = grouped.get(category);
                 if (!items.isEmpty()) addMenuSection(category, items);
-            });
+            }
         } else {
-            List<MenuEntry> sorted = new java.util.ArrayList<>(entries);
-            if (sortIndex == 1) sorted.sort(java.util.Comparator.comparing(MenuEntry::name, String.CASE_INSENSITIVE_ORDER));
-            else if (sortIndex == 2) sorted.sort(java.util.Comparator.comparing(MenuEntry::priceValue));
-            else if (sortIndex == 3) sorted.sort(java.util.Comparator.comparing(MenuEntry::priceValue).reversed());
+            List<MenuEntry> sorted = new ArrayList<>(entries);
+            if (sortIndex == 1) {
+                sorted.sort(new Comparator<MenuEntry>() {
+                    @Override
+                    public int compare(MenuEntry first, MenuEntry second) {
+                        return first.getName().compareToIgnoreCase(second.getName());
+                    }
+                });
+            } else if (sortIndex == 2) {
+                sorted.sort(new Comparator<MenuEntry>() {
+                    @Override
+                    public int compare(MenuEntry first, MenuEntry second) {
+                        return first.getPriceValue().compareTo(second.getPriceValue());
+                    }
+                });
+            } else if (sortIndex == 3) {
+                sorted.sort(new Comparator<MenuEntry>() {
+                    @Override
+                    public int compare(MenuEntry first, MenuEntry second) {
+                        return second.getPriceValue().compareTo(first.getPriceValue());
+                    }
+                });
+            }
             String title = (String) menuSort.getSelectedItem();
             addMenuSection(title == null ? "Menu" : title, sorted);
         }
@@ -806,7 +891,7 @@ public final class MainFrame extends JFrame {
 
     public void closeApplication() {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(this::closeApplication);
+            SwingUtilities.invokeLater(() -> closeApplication());
             return;
         }
         if (!isDisplayable()) return;
@@ -818,7 +903,7 @@ public final class MainFrame extends JFrame {
         String prompt = till != null && till.hasDraft() ? "Discard the unpaid basket and exit?"
                 : inSetup && form.hasDraft()
                 ? "Discard unsaved store settings and exit?" : "Exit Smart Coffee?";
-        if (confirmExit.test(prompt)) dispose();
+        if (confirmExit.ask(prompt)) dispose();
     }
 
     @Override

@@ -94,13 +94,13 @@ public class KitchenServiceTest {
         reject(SecurityException.class, () -> service.getPreparationBoard(guest), "Reject guest board");
         reject(SecurityException.class, () -> service.getPreparationBoard(cashier), "Require kitchen access");
         var board = service.getPreparationBoard(barista);
-        check(board.size() == 2 && board.getFirst().orderNumber() == 141
-                && board.getLast().tableNumber() == 5, "Board order and table numbers");
-        var line = board.getFirst().lines().getFirst();
-        check(line.product().equals("Coffee") && line.size().equals("Small")
-                && board.getFirst().notes().equals("Use a lid"), "Preparation details");
+        check(board.size() == 2 && board.getFirst().getOrderNumber() == 141
+                && board.getLast().getTableNumber() == 5, "Board order and table numbers");
+        var line = board.getFirst().getLines().getFirst();
+        check(line.getProduct().equals("Coffee") && line.getSize().equals("Small")
+                && board.getFirst().getNotes().equals("Use a lid"), "Preparation details");
         reject(UnsupportedOperationException.class, board::clear, "Protect kitchen board");
-        reject(UnsupportedOperationException.class, board.getFirst().lines()::clear, "Protect preparation lines");
+        reject(UnsupportedOperationException.class, board.getFirst().getLines()::clear, "Protect preparation lines");
         check(queue.get(0).getTicketId() == id && queue.get(1).getTicketId() == secondId, "Queue order");
         check(queue.get(1).getTableNumber() == 5, "Table number differs from session ID");
         reject(UnsupportedOperationException.class, queue::clear, "Protect pending list");
@@ -120,8 +120,8 @@ public class KitchenServiceTest {
         check(first.getStatus() == OrderStatus.PAID && service.getPendingTickets().get(0).getStartedAt() == null,
                 "Rejected transitions preserve both records");
         service.startOrder(barista, id);
-        check(board.getFirst().status() == OrderStatus.PAID
-                && service.getPreparationBoard(barista).getFirst().status() == OrderStatus.PREPARING,
+        check(board.getFirst().getStatus() == OrderStatus.PAID
+                && service.getPreparationBoard(barista).getFirst().getStatus() == OrderStatus.PREPARING,
                 "Board snapshots are independent");
         KitchenTicket started = service.getPendingTickets().get(0);
         check(started.getStatus() == OrderStatus.PREPARING && first.getStatus() == started.getStatus(),

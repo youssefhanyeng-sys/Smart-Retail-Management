@@ -1,40 +1,37 @@
 package store;
 
+import Setup.CoffeeShop;
 import Shifts.AuditLog;
-import Shifts.Shift;
 import authentication_and_security.AuthenticationService;
 import authentication_and_security.Employee;
 import authentication_and_security.EmployeeManager;
 import authentication_and_security.Owner;
 import authentication_and_security.Password;
 import authentication_and_security.Permission;
-import business_errors.BusinessException;
 import business_errors.BusinessException.BusinessCode;
+import business_errors.BusinessException;
 import customer_loyalty.Customer;
 import customer_loyalty.LoyaltyAccount;
 import discount.DiscountPolicy;
 import discount.DiscountService;
-import inventory.InventoryManager;
-import inventory.StockBatch;
-import inventory.StockItem;
-import inventory.StockMovement;
-import kitchen.KitchenService;
 import kitchen.KitchenService.PreparationLine;
 import kitchen.KitchenService.PreparationTicket;
+import kitchen.KitchenService;
 import kitchen.KitchenTicket;
+import notification.Notification;
+import notification.NotificationManager;
+import notification.NotificationService;
 import order.MenuService;
 import order.Order;
 import order.OrderItem;
 import order.OrderStatus;
 import order.OrderType;
-import order.POSService;
 import order.SelectedOption;
 import payment.CardPayment;
 import payment.CashPayment;
 import payment.DigitalWalletPayment;
 import payment.PaymentMethod;
 import payment.PaymentResult;
-import payment.PaymentStatus;
 import persistence.AppState;
 import persistence.StateCoordinator;
 import product.DrinkOption;
@@ -43,7 +40,6 @@ import product.MenuItem;
 import product.OptionGroup;
 import product.Product;
 import receipt.Receipt;
-import receipt.ReceiptService;
 import transaction.Transaction;
 import transaction.returns.Return;
 import transaction.returns.ReturnItem;
@@ -57,7 +53,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 
 import static authentication_and_security.Permission.*;
@@ -98,7 +93,7 @@ public final class LiveStore {
     // ================= STAFF =================
 
     public boolean isConfigured() {
-        var shop = state.getCurrentState().getCoffeeShop();
+        CoffeeShop shop = state.getCurrentState().getCoffeeShop();
         return shop != null && shop.getSettings() != null;
     }
 
@@ -111,7 +106,8 @@ public final class LiveStore {
             throws IOException {
         try {
             char[] secret = password.clone();
-            state.update(data -> {
+            synchronized (state) {
+                AppState data = state.startChange();
                 if (data.getCoffeeShop() == null || data.getCoffeeShop().getSettings() == null)
                     throw new IllegalStateException("Configure the store before creating staff accounts.");
                 if (!data.getEmployees().isEmpty()) throw new BusinessException(BusinessCode.SETUP_COMPLETE);
@@ -119,8 +115,8 @@ public final class LiveStore {
                 Owner owner = new Owner(id, fullName, phone, email, username, ZERO, LocalDate.now(clock), secret);
                 data.addEmployee(owner);
                 data.log(owner, AuditLog.Action.ADD, id);
-                return null;
-            });
+                state.saveChange(data);
+            }
         } finally {
             Password.clear(password);
         }
@@ -161,12 +157,67 @@ public final class LiveStore {
      * {@code pointValue} is what one loyalty point is worth at the till, or null when the shop
      * has no active points reward.
      */
-    public record Catalog(MenuService menu, String currency, List<DiscountView> discounts, BigDecimal pointValue) {
-        public Catalog { discounts = List.copyOf(discounts); }
+    public static class Catalog {
+        private final MenuService menu;
+        private final String currency;
+        private final List<DiscountView> discounts;
+        private final BigDecimal pointValue;
+
+        public Catalog(MenuService menu, String currency, List<DiscountView> discounts,
+                BigDecimal pointValue) {
+            this.menu = menu;
+            this.currency = currency;
+            this.discounts = List.copyOf(discounts);
+            this.pointValue = pointValue;
+        }
+
+        public MenuService getMenu() {
+            return menu;
+        }
+
+        public String getCurrency() {
+            return currency;
+        }
+
+        public List<DiscountView> getDiscounts() {
+            return discounts;
+        }
+
+        public BigDecimal getPointValue() {
+            return pointValue;
+        }
     }
 
     /** A discount a cashier can pick; {@code needsApproval} means a manager must confirm it. */
-    public record DiscountView(int policyId, String name, String description, boolean needsApproval) {
+    public static class DiscountView {
+        private final int policyId;
+        private final String name;
+        private final String description;
+        private final boolean needsApproval;
+
+        public DiscountView(int policyId, String name, String description, boolean needsApproval) {
+            this.policyId = policyId;
+            this.name = name;
+            this.description = description;
+            this.needsApproval = needsApproval;
+        }
+
+        public int getPolicyId() {
+            return policyId;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public boolean needsApproval() {
+            return needsApproval;
+        }
+
         @Override public String toString() { return name + " (" + description + ")"; }
     }
 
@@ -234,7 +285,7 @@ public final class LiveStore {
                     account.getPointsBalance());
         }
         if (cart.getDiscountPolicyId() > 0 && !order.getItems().isEmpty()) {
-            var result = work.discounts.applyDiscount(work.actor, order, cart.getDiscountPolicyId());
+            DiscountService.Result result = work.discounts.applyDiscount(work.actor, order, cart.getDiscountPolicyId());
             if (result == DiscountService.Result.APPROVAL_REQUIRED && approver != null) {
                 work.setApprover(approver);
                 work.discounts.approveDiscount(approver, order);
@@ -273,7 +324,8 @@ public final class LiveStore {
         Objects.requireNonNull(payment, "Choose a payment method.");
         char[] secret = approverPassword == null ? null : approverPassword.clone();
         try {
-            return state.update(data -> {
+            synchronized (state) {
+                AppState data = state.startChange();
                 Employee cashier = resolve(data, session, PROCESS_SALE);
                 Workspace work = new Workspace(data, cashier, clock);
                 Employee approver = secret == null ? null : verify(data, approverUsername, secret, APPROVE_DISCOUNT);
@@ -298,8 +350,9 @@ public final class LiveStore {
                 work.writeBack();
                 work.loyalty.spendPoints(sale, order.getRedeemedPoints());
                 work.loyalty.awardPoints(sale);
+                state.saveChange(data);
                 return receipt;
-            });
+            }
         } finally {
             if (secret != null) Password.clear(secret);
             if (approverPassword != null) Password.clear(approverPassword);
@@ -316,8 +369,54 @@ public final class LiveStore {
 
     // ================= CUSTOMERS AT THE TILL =================
 
-    public record CustomerView(int id, String fullName, String phone, String email, boolean member,
-                               int points, String tier) {
+    public static class CustomerView {
+        private final int id;
+        private final String fullName;
+        private final String phone;
+        private final String email;
+        private final boolean member;
+        private final int points;
+        private final String tier;
+
+        public CustomerView(int id, String fullName, String phone, String email, boolean member, int points,
+                String tier) {
+            this.id = id;
+            this.fullName = fullName;
+            this.phone = phone;
+            this.email = email;
+            this.member = member;
+            this.points = points;
+            this.tier = tier;
+        }
+
+        public int getId() {
+            return id;
+        }
+
+        public String getFullName() {
+            return fullName;
+        }
+
+        public String getPhone() {
+            return phone;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        public boolean isMember() {
+            return member;
+        }
+
+        public int getPoints() {
+            return points;
+        }
+
+        public String getTier() {
+            return tier;
+        }
+
         @Override public String toString() {
             return fullName + " | " + phone + (member ? " | " + points + " pts" : "");
         }
@@ -328,27 +427,35 @@ public final class LiveStore {
         AppState snapshot = state.getCurrentState();
         Workspace work = new Workspace(snapshot, resolve(snapshot, session, PROCESS_SALE), clock);
         if (nameOrPhone == null || nameOrPhone.isBlank()) return List.of();
-        return work.customers.searchActive(nameOrPhone).stream().map(c -> view(work, c)).toList();
+        List<CustomerView> result = new ArrayList<>();
+        for (Customer customer : work.customers.searchActive(nameOrPhone)) {
+            result.add(view(work, customer));
+        }
+        return Collections.unmodifiableList(result);
     }
 
     /** Registers a customer and, if asked, enrols them in loyalty. */
     public CustomerView registerCustomer(StaffSession session, String fullName, String phone, String email,
                                          boolean joinLoyalty) throws IOException {
-        return state.update(data -> {
+        synchronized (state) {
+            AppState data = state.startChange();
             Workspace work = new Workspace(data, resolve(data, session, PROCESS_SALE), clock);
             if (joinLoyalty && !data.getCoffeeShop().getSettings().isLoyaltyEnabled())
                 throw new IllegalStateException("Loyalty is turned off in the shop settings.");
             Customer customer = work.customers.saveProfile(null, fullName, phone, email);
             if (joinLoyalty) work.loyalty.enrollCustomer(customer.getCustomerId());
             work.writeBack();
-            return view(work, customer);
-        });
+            CustomerView result = view(work, customer);
+            state.saveChange(data);
+            return result;
+        }
     }
 
     /** Updates an existing customer's profile and optionally enrols them in loyalty. */
     public CustomerView updateCustomer(StaffSession session, int customerId, String fullName, String phone,
                                        String email, boolean joinLoyalty) throws IOException {
-        return state.update(data -> {
+        synchronized (state) {
+            AppState data = state.startChange();
             Workspace work = new Workspace(data, resolve(data, session, PROCESS_SALE), clock);
             if (joinLoyalty && !data.getCoffeeShop().getSettings().isLoyaltyEnabled())
                 throw new IllegalStateException("Loyalty is turned off in the shop settings.");
@@ -356,8 +463,10 @@ public final class LiveStore {
             if (joinLoyalty && work.loyalty.findAccount(customer.getCustomerId()) == null)
                 work.loyalty.enrollCustomer(customer.getCustomerId());
             work.writeBack();
-            return view(work, customer);
-        });
+            CustomerView result = view(work, customer);
+            state.saveChange(data);
+            return result;
+        }
     }
 
     private static CustomerView view(Workspace work, Customer customer) {
@@ -372,26 +481,36 @@ public final class LiveStore {
         AppState snapshot = state.getCurrentState();
         resolve(snapshot, session, PROCESS_SALE, PROCESS_REFUND);
         List<Receipt> receipts = new ArrayList<>(snapshot.getReceipts());
-        receipts.sort(Comparator.comparing(Receipt::getIssuedAt).thenComparingInt(Receipt::getReceiptNumber).reversed());
+        receipts.sort(new Comparator<Receipt>() {
+            @Override
+            public int compare(Receipt first, Receipt second) {
+                int result = second.getIssuedAt().compareTo(first.getIssuedAt());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(second.getReceiptNumber(), first.getReceiptNumber());
+            }
+        });
         return List.copyOf(receipts);
     }
 
     private static OrderItem item(Workspace work, Map<String, Product> products, Cart.Line line) {
-        Product product = products.get(line.productId());
-        if (product == null || !work.menu.isProductAvailable(line.productId()))
+        Product product = products.get(line.getProductId());
+        if (product == null || !work.menu.isProductAvailable(line.getProductId()))
             throw new IllegalArgumentException((product == null ? "That item" : product.getName())
                     + " is sold out or no longer on the menu.");
         OrderItem item = new OrderItem(work.ids.nextId(IdGenerator.Category.TRANSACTION_LINE), product,
-                BigDecimal.valueOf(line.quantity()), line.notes());
-        if (product instanceof MenuItem drink) {
-            DrinkVariant size = line.variantId() == null ? drink.getAvailableVariants().getFirst()
-                    : drink.findVariant(line.variantId());
+                BigDecimal.valueOf(line.getQuantity()), line.getNotes());
+        if (product instanceof MenuItem) {
+            MenuItem drink = (MenuItem) product;
+            DrinkVariant size = line.getVariantId() == null ? drink.getAvailableVariants().getFirst()
+                    : drink.findVariant(line.getVariantId());
             if (size == null) throw new IllegalArgumentException("Choose an available size.");
             item.selectVariant(size);
-            for (var choice : line.options().entrySet()) {
+            for (Map.Entry<String, Integer> choice : line.getOptions().entrySet()) {
                 item.addOption(new SelectedOption(findOption(drink, choice.getKey()), choice.getValue()));
             }
-        } else if (!line.options().isEmpty() || line.variantId() != null) {
+        } else if (!line.getOptions().isEmpty() || line.getVariantId() != null) {
             throw new IllegalArgumentException(product.getName() + " has no sizes or extras.");
         }
         return item;
@@ -414,23 +533,31 @@ public final class LiveStore {
      * worked out from the saved stock and kitchen records each time, so they never go stale
      * and nothing extra needs saving.
      */
-    public List<notification.Notification> alerts(StaffSession session) {
+    public List<Notification> alerts(StaffSession session) {
         AppState snapshot = state.getCurrentState();
         Employee actor = resolve(snapshot, session);
-        notification.NotificationManager inbox = new notification.NotificationManager();
+        NotificationManager inbox = new NotificationManager();
         if (actor.hasPermission(MANAGE_INVENTORY)) {
             Workspace work = new Workspace(snapshot, actor, clock);
-            new notification.NotificationService(inbox, snapshot::getKitchenTickets, work.inventory)
+            new NotificationService(inbox, snapshot.getKitchenTickets(), work.inventory)
                     .checkInventoryAlerts(snapshot.getCoffeeShop().getSettings().getExpiryWarningDays());
         }
         if (actor.hasPermission(PROCESS_SALE) || actor.hasPermission(PREPARE_ORDER)) {
-            var orders = new notification.NotificationService(inbox, snapshot::getKitchenTickets);
+            NotificationService orders = new NotificationService(inbox, snapshot.getKitchenTickets());
             for (KitchenTicket ticket : snapshot.getKitchenTickets())
                 if (ticket.getStatus() == OrderStatus.READY) orders.notifyOrderReady(Integer.toString(ticket.getOrderId()));
         }
-        List<notification.Notification> all = new ArrayList<>(inbox.getAllNotifications());
-        all.sort(Comparator.comparing(notification.Notification::getPriority).reversed()
-                .thenComparing(notification.Notification::getCreatedAt));
+        List<Notification> all = new ArrayList<>(inbox.getAllNotifications());
+        all.sort(new Comparator<Notification>() {
+            @Override
+            public int compare(Notification first, Notification second) {
+                int result = second.getPriority().compareTo(first.getPriority());
+                if (result != 0) {
+                    return result;
+                }
+                return first.getCreatedAt().compareTo(second.getCreatedAt());
+            }
+        });
         return List.copyOf(all);
     }
 
@@ -448,16 +575,21 @@ public final class LiveStore {
             Order order = orders.get(ticket.getOrderId());
             List<PreparationLine> lines = new ArrayList<>();
             for (OrderItem line : order.getItems()) {
-                var size = line.getSelectedVariant();
-                lines.add(new PreparationLine(line.getQuantity(), line.getProduct().getName(),
-                        size == null ? "" : size.getSizeName(),
-                        line.getOptions().stream().map(o -> o.getQuantity() + " × " + o.getOption().getName()).toList(),
-                        line.getSpecialInstructions()));
+                lines.add(PreparationLine.from(line));
             }
             board.add(new PreparationTicket(ticket.getTicketId(), ticket.getOrderNumber(), ticket.getPickupName(),
                     ticket.getTableNumber(), ticket.getStatus(), ticket.getQueuedAt(), order.getCustomerNotes(), lines));
         }
-        board.sort(Comparator.comparing(PreparationTicket::queuedAt).thenComparingInt(PreparationTicket::ticketId));
+        board.sort(new Comparator<PreparationTicket>() {
+            @Override
+            public int compare(PreparationTicket first, PreparationTicket second) {
+                int result = first.getQueuedAt().compareTo(second.getQueuedAt());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(first.getTicketId(), second.getTicketId());
+            }
+        });
         return List.copyOf(board);
     }
 
@@ -466,60 +598,226 @@ public final class LiveStore {
      * handed over. {@code shown} is the stage the screen displayed; a stale screen is refused.
      */
     public OrderStatus advanceTicket(StaffSession session, int ticketId, OrderStatus shown) throws IOException {
-        return state.update(data -> {
+        synchronized (state) {
+            AppState data = state.startChange();
             Employee actor = resolve(data, session);
             int actorId = parseId(actor.getEmployeeId());
-            KitchenTicket ticket = data.getKitchenTickets().stream().filter(t -> t.getTicketId() == ticketId)
-                    .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown ticket " + ticketId + "."));
-            Order order = data.getOrders().stream().filter(o -> o.getOrderId() == ticket.getOrderId())
-                    .findFirst().orElseThrow(() -> new IllegalStateException("The ticket's order is missing."));
+            KitchenTicket ticket = null;
+            for (KitchenTicket kitchenTicket : data.getKitchenTickets()) {
+                if (kitchenTicket.getTicketId() == ticketId) {
+                    ticket = kitchenTicket;
+                    break;
+                }
+            }
+            if (ticket == null) {
+                throw new IllegalArgumentException("Unknown ticket " + ticketId + ".");
+            }
+            Order order = null;
+            for (Order candidate : data.getOrders()) {
+                if (candidate.getOrderId() == ticket.getOrderId()) {
+                    order = candidate;
+                    break;
+                }
+            }
+            if (order == null) {
+                throw new IllegalStateException("The ticket's order is missing.");
+            }
             if (shown != null && shown != ticket.getStatus())
                 throw new IllegalStateException("This ticket has already changed.");
             if (order.getStatus() != ticket.getStatus())
                 throw new IllegalStateException("Order and ticket are out of sync.");
             switch (ticket.getStatus()) {
-                case PAID -> {
+                case PAID:
                     resolve(data, session, PREPARE_ORDER);
                     ticket.assignBarista(actorId);
                     ticket.startPreparation();
                     order.changeStatus(OrderStatus.PREPARING);
-                }
-                case PREPARING -> {
+                    break;
+                case PREPARING:
                     resolve(data, session, PREPARE_ORDER);
                     if (ticket.getAssignedBaristaId() != actorId)
                         throw new SecurityException("Only the barista who started this order can mark it ready.");
                     ticket.markReady();
                     order.changeStatus(OrderStatus.READY);
-                }
-                case READY -> {
+                    break;
+                case READY:
                     resolve(data, session, PROCESS_SALE, PREPARE_ORDER);
                     ticket.markCompleted();
                     order.changeStatus(OrderStatus.COMPLETED);
-                }
-                default -> throw new IllegalStateException("This ticket is already closed.");
+                    break;
+                default:
+                    throw new IllegalStateException("This ticket is already closed.");
             }
-            return ticket.getStatus();
-        });
+            OrderStatus result = ticket.getStatus();
+            state.saveChange(data);
+            return result;
+        }
     }
 
     // ================= REFUNDS =================
 
-    public record RefundLine(int saleLineId, String description, BigDecimal sold, BigDecimal returned) {
+    public static class RefundLine {
+        private final int saleLineId;
+        private final String description;
+        private final BigDecimal sold;
+        private final BigDecimal returned;
+
+        public RefundLine(int saleLineId, String description, BigDecimal sold, BigDecimal returned) {
+            this.saleLineId = saleLineId;
+            this.description = description;
+            this.sold = sold;
+            this.returned = returned;
+        }
+
+        public int getSaleLineId() {
+            return saleLineId;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public BigDecimal getSold() {
+            return sold;
+        }
+
+        public BigDecimal getReturned() {
+            return returned;
+        }
+
         public BigDecimal remaining() { return sold.subtract(returned); }
     }
 
-    public record RefundableSale(Receipt receipt, OrderStatus status, String paymentMethod,
-                                 List<RefundLine> lines, BigDecimal refunded) {
-        public RefundableSale { lines = List.copyOf(lines); }
+    public static class RefundableSale {
+        private final Receipt receipt;
+        private final OrderStatus status;
+        private final String paymentMethod;
+        private final List<RefundLine> lines;
+        private final BigDecimal refunded;
+
+        public RefundableSale(Receipt receipt, OrderStatus status, String paymentMethod,
+                List<RefundLine> lines, BigDecimal refunded) {
+            this.receipt = receipt;
+            this.status = status;
+            this.paymentMethod = paymentMethod;
+            this.lines = List.copyOf(lines);
+            this.refunded = refunded;
+        }
+
+        public Receipt getReceipt() {
+            return receipt;
+        }
+
+        public OrderStatus getStatus() {
+            return status;
+        }
+
+        public String getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        public List<RefundLine> getLines() {
+            return lines;
+        }
+
+        public BigDecimal getRefunded() {
+            return refunded;
+        }
     }
 
-    public record RefundQuote(int receiptNumber, int saleId, int previousReturns,
-                              Map<Integer, BigDecimal> quantities, String reason,
-                              BigDecimal amount, String paymentMethod) {
-        public RefundQuote { quantities = Map.copyOf(quantities); }
+    public static class RefundQuote {
+        private final int receiptNumber;
+        private final int saleId;
+        private final int previousReturns;
+        private final Map<Integer, BigDecimal> quantities;
+        private final String reason;
+        private final BigDecimal amount;
+        private final String paymentMethod;
+
+        public RefundQuote(int receiptNumber, int saleId, int previousReturns,
+                Map<Integer, BigDecimal> quantities, String reason, BigDecimal amount,
+                String paymentMethod) {
+            this.receiptNumber = receiptNumber;
+            this.saleId = saleId;
+            this.previousReturns = previousReturns;
+            this.quantities = Map.copyOf(quantities);
+            this.reason = reason;
+            this.amount = amount;
+            this.paymentMethod = paymentMethod;
+        }
+
+        public int getReceiptNumber() {
+            return receiptNumber;
+        }
+
+        public int getSaleId() {
+            return saleId;
+        }
+
+        public int getPreviousReturns() {
+            return previousReturns;
+        }
+
+        public Map<Integer, BigDecimal> getQuantities() {
+            return quantities;
+        }
+
+        public String getReason() {
+            return reason;
+        }
+
+        public BigDecimal getAmount() {
+            return amount;
+        }
+
+        public String getPaymentMethod() {
+            return paymentMethod;
+        }
+
+        @Override
+        public boolean equals(Object object) {
+            if (!(object instanceof RefundQuote)) {
+                return false;
+            }
+            RefundQuote other = (RefundQuote) object;
+            return receiptNumber == other.receiptNumber
+                    && saleId == other.saleId
+                    && previousReturns == other.previousReturns
+                    && Objects.equals(quantities, other.quantities)
+                    && Objects.equals(reason, other.reason)
+                    && Objects.equals(amount, other.amount)
+                    && Objects.equals(paymentMethod, other.paymentMethod);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(receiptNumber, saleId, previousReturns, quantities, reason, amount, paymentMethod);
+        }
     }
 
-    private record RefundPlan(RefundQuote quote, Sale sale, List<ReturnItem> items) {}
+    private static class RefundPlan {
+        private final RefundQuote quote;
+        private final Sale sale;
+        private final List<ReturnItem> items;
+
+        private RefundPlan(RefundQuote quote, Sale sale, List<ReturnItem> items) {
+            this.quote = quote;
+            this.sale = sale;
+            this.items = List.copyOf(items);
+        }
+
+        public RefundQuote getQuote() {
+            return quote;
+        }
+
+        public Sale getSale() {
+            return sale;
+        }
+
+        public List<ReturnItem> getItems() {
+            return items;
+        }
+    }
 
     public RefundableSale findSale(StaffSession session, int receiptNumber) {
         AppState snapshot = state.getCurrentState();
@@ -531,7 +829,8 @@ public final class LiveStore {
         for (Return refund : returns(snapshot, sale)) {
             refunded = refunded.add(refund.getTotal());
             for (ReturnItem item : refund.getItems())
-                returned.merge(item.getOriginalSaleLineId(), item.getReturnedQuantity(), BigDecimal::add);
+                returned.put(item.getOriginalSaleLineId(),
+                        returned.getOrDefault(item.getOriginalSaleLineId(), BigDecimal.ZERO).add(item.getReturnedQuantity()));
         }
         List<RefundLine> lines = new ArrayList<>();
         for (SaleItem item : sale.getItems()) {
@@ -549,7 +848,7 @@ public final class LiveStore {
                                    String reason) {
         AppState snapshot = state.getCurrentState();
         resolve(snapshot, session, PROCESS_REFUND);
-        return planRefund(snapshot, receiptNumber, quantities, reason).quote();
+        return planRefund(snapshot, receiptNumber, quantities, reason).getQuote();
     }
 
     /**
@@ -562,7 +861,8 @@ public final class LiveStore {
                          boolean externallyApproved) throws IOException {
         try {
             char[] secret = approverPassword.clone();
-            return state.update(data -> {
+            synchronized (state) {
+                AppState data = state.startChange();
                 Employee actor = resolve(data, session, PROCESS_REFUND);
                 Employee approver = new AuthenticationService(new EmployeeManager(data))
                         .login(approverUsername, secret);
@@ -572,26 +872,42 @@ public final class LiveStore {
                 // with their password. Everyone else needs a second person.
                 if (approver.getEmployeeId().equals(actor.getEmployeeId()) && !(approver instanceof Owner))
                     throw new SecurityException("A different manager or the owner must approve your refund.");
-                RefundPlan plan = planRefund(data, quote.receiptNumber(), quote.quantities(), quote.reason());
-                if (!plan.quote().equals(quote))
+                RefundPlan plan = planRefund(data, quote.getReceiptNumber(), quote.getQuantities(), quote.getReason());
+                if (!plan.getQuote().equals(quote))
                     throw new IllegalStateException("This sale changed since the review. Review the refund again.");
-                Sale sale = plan.sale();
+                Sale sale = plan.getSale();
                 PaymentResult original = sale.getPayment();
-                PaymentMethod method = switch (original.getPaymentMethod()) {
-                    case "CASH" -> new CashPayment(ZERO);
-                    case "CARD" -> new CardPayment(original.getReference(), externallyApproved);
-                    case "DIGITAL_WALLET" -> new DigitalWalletPayment("Wallet", original.getReference(),
+                PaymentMethod method;
+                switch (original.getPaymentMethod()) {
+                    case "CASH":
+                        method = new CashPayment(ZERO);
+                        break;
+                    case "CARD":
+                        method = new CardPayment(original.getReference(), externallyApproved);
+                        break;
+                    case "DIGITAL_WALLET":
+                        method = new DigitalWalletPayment("Wallet", original.getReference(),
                             externallyApproved);
-                    default -> throw new IllegalStateException("Unsupported payment method.");
-                };
+                        break;
+                    default:
+                        throw new IllegalStateException("Unsupported payment method.");
+                }
                 // Ahmed's ReturnService checks the limits and pays out; Moaz's inventory puts
                 // sealed retail goods back on the shelf. Prepared drinks are never restocked.
                 Workspace work = new Workspace(data, actor, clock);
                 work.setApprover(approver);
                 List<ReturnRequest.RequestedItem> requested = new ArrayList<>();
-                for (ReturnItem item : plan.items()) {
-                    SaleItem line = sale.getItems().stream()
-                            .filter(l -> l.getSaleLineId() == item.getOriginalSaleLineId()).findFirst().orElseThrow();
+                for (ReturnItem item : plan.getItems()) {
+                    SaleItem line = null;
+                    for (SaleItem saleItem : sale.getItems()) {
+                        if (saleItem.getSaleLineId() == item.getOriginalSaleLineId()) {
+                            line = saleItem;
+                            break;
+                        }
+                    }
+                    if (line == null) {
+                        throw new java.util.NoSuchElementException("No value present");
+                    }
                     boolean restock = work.inventory.canRestock(sale, line, item.getReturnedQuantity());
                     requested.add(new ReturnRequest.RequestedItem(line.getSaleLineId(),
                             item.getReturnedQuantity(), restock));
@@ -599,15 +915,16 @@ public final class LiveStore {
                 Return refund;
                 try {
                     refund = work.returns.processReturn(actor, approver,
-                            new ReturnRequest(1, sale.getTransactionId(), quote.reason(), requested), method);
+                            new ReturnRequest(1, sale.getTransactionId(), quote.getReason(), requested), method);
                 } catch (IllegalStateException declined) {
                     throw new IllegalStateException("The refund was declined. Nothing was recorded.");
                 }
                 data.addTransaction(refund);
                 work.writeBack();
                 work.loyalty.adjustPointsForReturn(refund, sale);
+                state.saveChange(data);
                 return refund;
-            });
+            }
         } finally {
             Password.clear(approverPassword);
         }
@@ -637,7 +954,10 @@ public final class LiveStore {
         }
         if (items.size() != quantities.size())
             throw new IllegalArgumentException("That line is not on receipt " + receiptNumber + ".");
-        BigDecimal amount = items.stream().map(ReturnItem::getRefundAmount).reduce(ZERO, BigDecimal::add);
+        BigDecimal amount = ZERO;
+        for (ReturnItem returnItem : items) {
+            amount = amount.add(returnItem.getRefundAmount());
+        }
         if (amount.signum() <= 0) throw new IllegalArgumentException("Nothing left to refund on those lines.");
         if (refunded.add(amount).compareTo(sale.getTotal()) > 0)
             throw new IllegalStateException("The refund would exceed what the customer paid.");
@@ -647,29 +967,51 @@ public final class LiveStore {
     }
 
     private static Receipt receipt(AppState data, int receiptNumber) {
-        return data.getReceipts().stream().filter(r -> r.getReceiptNumber() == receiptNumber).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("No receipt " + receiptNumber + "."));
+        for (Receipt receipt : data.getReceipts()) {
+            if (receipt.getReceiptNumber() == receiptNumber) {
+                return receipt;
+            }
+        }
+        throw new IllegalArgumentException("No receipt " + receiptNumber + ".");
     }
 
     private static Sale sale(AppState data, Receipt receipt) {
         for (Transaction transaction : data.getTransactions()) {
-            if (transaction instanceof Sale sale && sale.getTransactionId() == receipt.getSaleId()) return sale;
+            if (transaction instanceof Sale && ((Sale) transaction).getTransactionId() == receipt.getSaleId()) {
+                Sale sale = (Sale) transaction;
+                return sale;
+            }
         }
         throw new IllegalStateException("The sale for this receipt is missing.");
     }
 
     private static Order order(AppState data, Sale sale) {
-        return data.getOrders().stream().filter(o -> o.getOrderId() == sale.getOrderId()).findFirst()
-                .orElseThrow(() -> new IllegalStateException("The order for this sale is missing."));
+        for (Order candidate : data.getOrders()) {
+            if (candidate.getOrderId() == sale.getOrderId()) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("The order for this sale is missing.");
     }
 
     private static List<Return> returns(AppState data, Sale sale) {
         List<Return> result = new ArrayList<>();
         for (Transaction transaction : data.getTransactions()) {
-            if (transaction instanceof Return refund && refund.getOriginalSaleId() == sale.getTransactionId())
+            if (transaction instanceof Return && ((Return) transaction).getOriginalSaleId() == sale.getTransactionId()) {
+                Return refund = (Return) transaction;
                 result.add(refund);
+            }
         }
-        result.sort(Comparator.comparing(Return::getTimestamp).thenComparingInt(Return::getTransactionId));
+        result.sort(new Comparator<Return>() {
+            @Override
+            public int compare(Return first, Return second) {
+                int result = first.getTimestamp().compareTo(second.getTimestamp());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(first.getTransactionId(), second.getTransactionId());
+            }
+        });
         return result;
     }
 }

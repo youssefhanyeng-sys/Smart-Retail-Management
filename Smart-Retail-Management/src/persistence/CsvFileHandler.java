@@ -30,7 +30,8 @@ public class CsvFileHandler {
         List<String> row = new ArrayList<>();
         StringBuilder field = new StringBuilder();
         State state = State.START;
-        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8);
+        try {
             int ch = reader.read();
             if (ch == '\uFEFF') ch = reader.read(); // Optional UTF-8 byte order mark.
             while (ch != -1) {
@@ -64,6 +65,8 @@ public class CsvFileHandler {
                 }
                 ch = reader.read();
             }
+        } finally {
+            reader.close();
         }
         if (state == State.QUOTED) {
             throw new InvalidCsvException(rows.size() + 1, "unclosed quoted field");
@@ -99,7 +102,8 @@ public class CsvFileHandler {
         Path temp = Files.createTempFile(target.getParent(), ".csv-", ".tmp");
         try {
             if (confidential) PrivateFile.restrict(temp);
-            try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+            BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8);
+            try {
                 int record = 0;
                 for (List<String> row : rows) {
                     record++;
@@ -114,6 +118,8 @@ public class CsvFileHandler {
                     }
                     writer.write("\r\n");
                 }
+            } finally {
+                writer.close();
             }
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
@@ -134,7 +140,9 @@ public class CsvFileHandler {
     public boolean validateColumns(Path file, List<String> expected) throws IOException {
         try {
             return readRows(file).get(0).equals(expected);
-        } catch (InvalidCsvException | CharacterCodingException invalid) {
+        } catch (InvalidCsvException invalid) {
+            return false;
+        } catch (CharacterCodingException invalid) {
             return false;
         }
     }

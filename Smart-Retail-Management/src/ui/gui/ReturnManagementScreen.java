@@ -3,17 +3,13 @@ package ui.gui;
 import order.OrderStatus;
 import receipt.Receipt;
 import store.LiveStore;
-import store.StaffSession;
 import transaction.returns.Return;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.io.IOException;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
 import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
@@ -22,16 +18,40 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * Receipts and refunds on the saved store: find a receipt by number or customer, reprint
  * or save it, and refund lines from it. A second manager or owner approves each refund
  * with their own password.
  */
-final class LiveRefundScreen extends JPanel {
+final class ReturnManagementScreen extends JPanel {
     /** What the approving manager entered. The password array is cleared after use. */
-    record Approval(String username, char[] password, boolean terminalApproved) {}
+    static class Approval {
+        private final String username;
+        private final char[] password;
+        private final boolean terminalApproved;
+
+        Approval(String username, char[] password, boolean terminalApproved) {
+            this.username = username;
+            this.password = password;
+            this.terminalApproved = terminalApproved;
+        }
+
+        public String getUsername() {
+            return username;
+        }
+
+        public char[] getPassword() {
+            return password;
+        }
+
+        public boolean isTerminalApproved() {
+            return terminalApproved;
+        }
+    }
 
     interface Approver {
         // Return null when the refund is cancelled.
@@ -39,7 +59,9 @@ final class LiveRefundScreen extends JPanel {
     }
 
     private final LiveStore store;
-    private final Supplier<StaffSession> session;
+    private static final int MAX_SHOWN = 100;
+
+    private final SessionSource session;
     private final ScreenController controller;
     private final DefaultListModel<Receipt> recent = new DefaultListModel<>();
     private final JList<Receipt> receipts = new JList<>(recent);
@@ -61,9 +83,9 @@ final class LiveRefundScreen extends JPanel {
     private final JTable items = new JTable(lines);
     private LiveStore.RefundableSale sale;
     // Tests replace the approval window.
-    Approver approver = this::askManager;
+    Approver approver = refundQuote -> askManager(refundQuote);
 
-    LiveRefundScreen(LiveStore store, Supplier<StaffSession> session, ScreenController controller) {
+    ReturnManagementScreen(LiveStore store, SessionSource session, ScreenController controller) {
         super(new BorderLayout(16, 0));
         this.store = store;
         this.session = session;
@@ -120,8 +142,8 @@ final class LiveRefundScreen extends JPanel {
         receiptTab.add(new JScrollPane(preview), BorderLayout.CENTER);
         JPanel copies = new JPanel(new GridLayout(1, 2, 8, 0));
         copies.setOpaque(false);
-        print.addActionListener(e -> runAction(this::printReceipt));
-        saveCopy.addActionListener(e -> runAction(this::askSaveCopy));
+        print.addActionListener(e -> runAction(() -> printReceipt()));
+        saveCopy.addActionListener(e -> runAction(() -> askSaveCopy()));
         copies.add(print);
         copies.add(saveCopy);
         receiptTab.add(copies, BorderLayout.SOUTH);
@@ -142,7 +164,7 @@ final class LiveRefundScreen extends JPanel {
         Theme.styleField(reason);
         bottom.add(reason, BorderLayout.CENTER);
         Theme.stylePrimaryButton(review);
-        review.addActionListener(e -> runAction(this::reviewRefund));
+        review.addActionListener(e -> runAction(() -> reviewRefund()));
         bottom.add(review, BorderLayout.EAST);
         refundTab.add(bottom, BorderLayout.SOUTH);
         tabs.addTab("Refund", refundTab);
@@ -156,11 +178,11 @@ final class LiveRefundScreen extends JPanel {
         try {
             all.addAll(store.receipts(session.get()));
         } catch (RuntimeException failure) {
-            controller.showError(LivePOSScreen.message(failure));
+            controller.showError(POSScreen.message(failure));
         }
         filter(number.getText());
         if (sale != null) {
-            int current = sale.receipt().getReceiptNumber();
+            int current = sale.getReceipt().getReceiptNumber();
             sale = null;
             runAction(() -> openReceipt(current));
         } else {
@@ -172,9 +194,13 @@ final class LiveRefundScreen extends JPanel {
     private void filter(String text) {
         String term = text == null ? "" : text.strip().toLowerCase(Locale.ROOT);
         recent.clear();
-        all.stream().filter(r -> term.isEmpty() || Integer.toString(r.getReceiptNumber()).equals(term)
-                        || r.getCustomerName().toLowerCase(Locale.ROOT).contains(term))
-                .limit(100).forEach(recent::addElement);
+        for (Receipt receipt : all) {
+            if (recent.size() == MAX_SHOWN) break;
+            if (term.isEmpty() || Integer.toString(receipt.getReceiptNumber()).equals(term)
+                    || receipt.getCustomerName().toLowerCase(Locale.ROOT).contains(term)) {
+                recent.addElement(receipt);
+            }
+        }
     }
 
     /** A receipt number opens that receipt; any other text filters the list by name. */
@@ -200,21 +226,21 @@ final class LiveRefundScreen extends JPanel {
         boolean found = sale != null;
         print.setEnabled(found);
         saveCopy.setEnabled(found);
-        preview.setText(found ? sale.receipt().formatReceipt() : "Pick a receipt to see it here.");
+        preview.setText(found ? sale.getReceipt().formatReceipt() : "Pick a receipt to see it here.");
         preview.setCaretPosition(0);
         if (!found) {
             summary.setText("Find a receipt to reprint it or refund items from it.");
             review.setEnabled(false);
             return;
         }
-        for (LiveStore.RefundLine line : sale.lines()) {
-            lines.addRow(new Object[]{line.saleLineId(), line.description(), line.sold().toPlainString(),
-                    line.returned().toPlainString(), "0"});
+        for (LiveStore.RefundLine line : sale.getLines()) {
+            lines.addRow(new Object[]{line.getSaleLineId(), line.getDescription(), line.getSold().toPlainString(),
+                    line.getReturned().toPlainString(), "0"});
         }
-        boolean handedOver = sale.status() == OrderStatus.COMPLETED;
-        summary.setText("Receipt " + sale.receipt().getReceiptNumber() + "   •   paid "
-                + Money.money(sale.receipt().getTotal()) + " " + sale.receipt().getCurrency() + " by "
-                + sale.paymentMethod() + "   •   refunded " + Money.money(sale.refunded())
+        boolean handedOver = sale.getStatus() == OrderStatus.COMPLETED;
+        summary.setText("Receipt " + sale.getReceipt().getReceiptNumber() + "   •   paid "
+                + Money.money(sale.getReceipt().getTotal()) + " " + sale.getReceipt().getCurrency() + " by "
+                + sale.getPaymentMethod() + "   •   refunded " + Money.money(sale.getRefunded())
                 + (handedOver ? "" : "   •   hand the order over before refunding"));
         review.setEnabled(handedOver);
     }
@@ -241,19 +267,19 @@ final class LiveRefundScreen extends JPanel {
             if (quantity < 0) throw new IllegalArgumentException("Refund quantities cannot be negative.");
             if (quantity > 0) quantities.put((Integer) lines.getValueAt(row, 0), BigDecimal.valueOf(quantity));
         }
-        var quote = store.quoteRefund(session.get(), sale.receipt().getReceiptNumber(), quantities, reason.getText());
+        LiveStore.RefundQuote quote = store.quoteRefund(session.get(), sale.getReceipt().getReceiptNumber(), quantities, reason.getText());
         Approval approval = approver.ask(quote);
         if (approval == null) return;
         Return refund;
         try {
-            refund = store.refund(session.get(), quote, approval.username(), approval.password(),
-                    approval.terminalApproved());
+            refund = store.refund(session.get(), quote, approval.getUsername(), approval.getPassword(),
+                    approval.isTerminalApproved());
         } catch (IOException failure) {
             throw new IllegalStateException("Could not save the refund. Nothing was recorded; check the data folder.");
         }
-        openReceipt(quote.receiptNumber());
-        controller.showError("Refunded " + Money.money(refund.getTotal()) + " " + sale.receipt().getCurrency()
-                + " on receipt " + quote.receiptNumber() + ".");
+        openReceipt(quote.getReceiptNumber());
+        controller.showError("Refunded " + Money.money(refund.getTotal()) + " " + sale.getReceipt().getCurrency()
+                + " on receipt " + quote.getReceiptNumber() + ".");
     }
 
     private void printReceipt() {
@@ -262,12 +288,14 @@ final class LiveRefundScreen extends JPanel {
             PrinterJob job = PrinterJob.getPrinterJob();
             if (job.getPrintService() == null && PrinterJob.lookupPrintServices().length == 0)
                 throw new IllegalStateException("No printer was found. Save a text copy instead.");
-            job.setJobName("Receipt " + sale.receipt().getReceiptNumber());
-            job.setPrintable(receiptService.printableReceipt(sale.receipt()));
+            job.setJobName("Receipt " + sale.getReceipt().getReceiptNumber());
+            job.setPrintable(receiptService.printableReceipt(sale.getReceipt()));
             if (!job.printDialog()) return;
             job.print();
-            controller.showError("Receipt " + sale.receipt().getReceiptNumber() + " sent to the printer.");
-        } catch (PrinterException | HeadlessException failed) {
+            controller.showError("Receipt " + sale.getReceipt().getReceiptNumber() + " sent to the printer.");
+        } catch (PrinterException failed) {
+            throw new IllegalStateException("Printing failed. Save a text copy instead.");
+        } catch (HeadlessException failed) {
             throw new IllegalStateException("Printing failed. Save a text copy instead.");
         }
     }
@@ -276,7 +304,7 @@ final class LiveRefundScreen extends JPanel {
         if (sale == null) return;
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Save a copy of the receipt");
-        chooser.setSelectedFile(new File("receipt-" + sale.receipt().getReceiptNumber() + ".txt"));
+        chooser.setSelectedFile(new File("receipt-" + sale.getReceipt().getReceiptNumber() + ".txt"));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
         Path file = chooser.getSelectedFile().toPath();
         if (!file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".txt"))
@@ -288,13 +316,13 @@ final class LiveRefundScreen extends JPanel {
     void saveCopy(Path file) {
         if (sale == null) throw new IllegalStateException("Pick a receipt first.");
         try {
-            receiptService.exportReceipt(sale.receipt(), file);
+            receiptService.exportReceipt(sale.getReceipt(), file);
         } catch (java.nio.file.FileAlreadyExistsException exists) {
             throw new IllegalStateException("That file already exists. Choose another name.");
         } catch (IOException failure) {
             throw new IllegalStateException("Could not save the copy. Check the folder.");
         }
-        controller.showError("Saved receipt " + sale.receipt().getReceiptNumber() + " to " + file.getFileName() + ".");
+        controller.showError("Saved receipt " + sale.getReceipt().getReceiptNumber() + " to " + file.getFileName() + ".");
     }
 
     private Approval askManager(LiveStore.RefundQuote quote) {
@@ -302,14 +330,14 @@ final class LiveRefundScreen extends JPanel {
         JPasswordField password = new JPasswordField(16);
         JCheckBox terminal = new JCheckBox("Refund approved on the payment terminal");
         JPanel form = new JPanel(new GridLayout(0, 1, 0, 6));
-        form.add(new JLabel("Refund " + Money.money(quote.amount()) + " by " + quote.paymentMethod()
-                + " for: " + quote.reason()));
+        form.add(new JLabel("Refund " + Money.money(quote.getAmount()) + " by " + quote.getPaymentMethod()
+                + " for: " + quote.getReason()));
         form.add(new JLabel("Manager or owner approval:"));
         form.add(new JLabel("Username"));
         form.add(user);
         form.add(new JLabel("Password"));
         form.add(password);
-        if (!quote.paymentMethod().equals("CASH")) form.add(terminal);
+        if (!quote.getPaymentMethod().equals("CASH")) form.add(terminal);
         int answer = JOptionPane.showConfirmDialog(this, form, "Approve refund", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE);
         if (answer != JOptionPane.OK_OPTION) return null;
@@ -327,7 +355,7 @@ final class LiveRefundScreen extends JPanel {
         } catch (NumberFormatException invalid) {
             controller.showError("Enter a receipt number.");
         } catch (RuntimeException failure) {
-            controller.showError(LivePOSScreen.message(failure));
+            controller.showError(POSScreen.message(failure));
         }
     }
 }

@@ -65,7 +65,7 @@ public class StateCoordinatorTest {
         store.saved.getCategories().get(0).rename("External edit");
         check(name(coordinator).equals("Coffee"), "Constructor leaked the loaded state");
 
-        Category result = coordinator.update(state -> {
+        Category result = TestUpdates.update(coordinator, state -> {
             Category c = state.getCategories().get(0);
             c.rename("Drinks");
             return c;
@@ -77,31 +77,30 @@ public class StateCoordinatorTest {
         store.saved.getCategories().get(0).rename("Store edit");
         check(name(coordinator).equals("Drinks"), "Published data escaped");
 
-        expect(IllegalArgumentException.class, () -> coordinator.update(state -> {
+        expect(IllegalArgumentException.class, () -> TestUpdates.update(coordinator, state -> {
             state.getCategories().get(0).rename("Discard");
             state.nextId(IdGenerator.Category.ORDER);
             throw new IllegalArgumentException("Command failed");
         }));
-        expect(IllegalStateException.class, () -> coordinator.update(state -> {
+        expect(IllegalStateException.class, () -> TestUpdates.update(coordinator, state -> {
             state.addCategory(new Category("C", "Duplicate", ""));
             return null;
         }));
-        expect(IllegalStateException.class, () -> coordinator.update(state -> {
+        expect(IllegalStateException.class, () -> TestUpdates.update(coordinator, state -> {
             state.incrementVersion();
             return null;
         }));
-        expect(IllegalStateException.class, () -> coordinator.update(state -> {
-            state.nextReceiptNumber(DAY);
-            try {
-                return coordinator.update(inner -> inner.nextOrderNumber(DAY));
-            } catch (IOException error) {
-                throw new UncheckedIOException(error);
-            }
-        }));
+        MemoryStore otherStore = new MemoryStore();
+        otherStore.saved = new AppState();
+        StateCoordinator shared = new StateCoordinator(otherStore);
+        AppState late = shared.startChange();
+        TestUpdates.update(shared, state -> state.nextOrderNumber(DAY));
+        expect(IllegalStateException.class, () -> shared.saveChange(late));
+        check(otherStore.writes == 1, "A copy older than the last save must be refused");
         check(store.writes == 1 && coordinator.getCurrentState().getVersion() == 1, "Failed commands reached save");
         check(name(coordinator).equals("Drinks") && coordinator.getCurrentState().getIdCounters().isEmpty()
                 && coordinator.getCurrentState().getReceiptCounters().isEmpty(), "Failed command changed the state");
-        check(coordinator.update(state -> state.nextOrderNumber(DAY)) == 1, "Lock leaked after rollback");
+        check(TestUpdates.update(coordinator, state -> state.nextOrderNumber(DAY)) == 1, "Lock leaked after rollback");
     }
 
     private static String name(StateCoordinator coordinator) {
@@ -124,12 +123,12 @@ public class StateCoordinatorTest {
         };
         StateCoordinator coordinator = new StateCoordinator(store);
         try (var pool = Executors.newFixedThreadPool(3)) {
-            Future<Integer> first = pool.submit(() -> coordinator.update(state -> state.nextOrderNumber(DAY)));
+            Future<Integer> first = pool.submit(() -> TestUpdates.update(coordinator, state -> state.nextOrderNumber(DAY)));
             try {
                 await(saving);
                 Future<Integer> second = pool.submit(() -> {
                     attempting.countDown();
-                    return coordinator.update(state -> {
+                    return TestUpdates.update(coordinator, state -> {
                         entered.countDown();
                         return state.nextOrderNumber(DAY);
                     });
@@ -152,7 +151,7 @@ public class StateCoordinatorTest {
         MemoryStore store = new MemoryStore();
         store.saved = AppState.restoreCounters(Long.MAX_VALUE, Map.of(), Map.of(), Map.of());
         StateCoordinator coordinator = new StateCoordinator(store);
-        expect(ArithmeticException.class, () -> coordinator.update(state -> state.nextOrderNumber(DAY)));
+        expect(ArithmeticException.class, () -> TestUpdates.update(coordinator, state -> state.nextOrderNumber(DAY)));
         check(store.writes == 0 && coordinator.getCurrentState().getVersion() == Long.MAX_VALUE, "Version wrapped");
     }
 
@@ -160,12 +159,12 @@ public class StateCoordinatorTest {
         FileDataStore store = new FileDataStore(root);
         StateCoordinator coordinator = new StateCoordinator(store);
         check(!store.exists(), "Opening a fresh store should not save");
-        coordinator.update(state -> {
+        TestUpdates.update(coordinator, state -> {
             state.addCategory(new Category("C", "Coffee", ""));
             return null;
         });
         Path blocked = Files.writeString(root.resolve("backups"), "Block backup directory creation");
-        expect(IOException.class, () -> coordinator.update(state -> {
+        expect(IOException.class, () -> TestUpdates.update(coordinator, state -> {
             state.getCategories().get(0).rename("Discarded");
             state.nextId(IdGenerator.Category.ORDER);
             return state.nextReceiptNumber(DAY);
@@ -176,7 +175,7 @@ public class StateCoordinatorTest {
         check(name(restarted).equals("Coffee") && restarted.getCurrentState().getVersion() == 1,
                 "Save failure changed disk");
         Files.delete(blocked);
-        int next = coordinator.update(state -> {
+        int next = TestUpdates.update(coordinator, state -> {
             check(state.nextReceiptNumber(DAY) == 1, "Failed save consumed a receipt number");
             return state.nextId(IdGenerator.Category.ORDER);
         });
@@ -188,7 +187,7 @@ public class StateCoordinatorTest {
 
     private static void lastItemRace(Path root) throws Exception {
         StateCoordinator coordinator = new StateCoordinator(new FileDataStore(root));
-        coordinator.update(state -> {
+        TestUpdates.update(coordinator, state -> {
             state.addStockItem(new StockItem("S", "Cup", MeasurementUnit.PIECE, ZERO, ONE, false));
             state.addBatch(new StockBatch("B", "S", null, ONE, ONE, LocalDate.parse(DAY), null));
             return null;
@@ -196,7 +195,7 @@ public class StateCoordinatorTest {
         CyclicBarrier start = new CyclicBarrier(2);
         Callable<Boolean> checkout = () -> {
             start.await(5, SECONDS);
-            return coordinator.update(state -> {
+            return TestUpdates.update(coordinator, state -> {
                 StockBatch batch = state.getBatches().get(0);
                 if (batch.getRemainingQuantity().signum() == 0) throw new SoldOut();
                 batch.deduct(ONE);
@@ -231,8 +230,8 @@ public class StateCoordinatorTest {
     private static void staleWriter(Path root) throws IOException {
         StateCoordinator first = new StateCoordinator(new FileDataStore(root));
         StateCoordinator other = new StateCoordinator(new FileDataStore(root));
-        first.update(state -> state.nextOrderNumber(DAY));
-        expect(IOException.class, () -> other.update(state -> state.nextReceiptNumber(DAY)));
+        TestUpdates.update(first, state -> state.nextOrderNumber(DAY));
+        expect(IOException.class, () -> TestUpdates.update(other, state -> state.nextReceiptNumber(DAY)));
         check(other.getCurrentState().getVersion() == 0 && new FileDataStore(root).load().getReceiptCounters().isEmpty(),
                 "Stale writer overwrote committed work");
     }

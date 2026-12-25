@@ -55,8 +55,13 @@ public class SettingsFileHandler {
 
     private static Properties readProperties(Path file) throws IOException {
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            properties.load(reader);
+        try {
+            Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8);
+            try {
+                properties.load(reader);
+            } finally {
+                reader.close();
+            }
         } catch (IllegalArgumentException badEscape) {
             throw new IOException("Malformed properties in " + file, badEscape);
         }
@@ -67,8 +72,11 @@ public class SettingsFileHandler {
         Path target = file.toAbsolutePath();
         Path temp = Files.createTempFile(target.getParent(), ".settings-", ".tmp");
         try {
-            try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+            Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8);
+            try {
                 properties.store(writer, "Smart Coffee business settings");
+            } finally {
+                writer.close();
             }
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {

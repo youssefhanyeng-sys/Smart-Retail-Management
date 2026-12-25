@@ -11,25 +11,24 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Supplier;
 
 public class NotificationService {
 
     private static final String INVENTORY_PREFIX = "INVENTORY-";
 
     private final NotificationManager manager;
-    private final Supplier<Collection<KitchenTicket>> tickets;
+    private final Collection<KitchenTicket> tickets;
     private final InventoryManager inventoryManager;
 
     public NotificationService(
             NotificationManager manager,
-            Supplier<Collection<KitchenTicket>> tickets) {
+            Collection<KitchenTicket> tickets) {
         this(manager, tickets, null);
     }
 
     public NotificationService(
             NotificationManager manager,
-            Supplier<Collection<KitchenTicket>> tickets,
+            Collection<KitchenTicket> tickets,
             InventoryManager inventoryManager) {
 
         if (manager == null) {
@@ -53,15 +52,9 @@ public class NotificationService {
             return;
         }
 
-        Collection<KitchenTicket> currentTickets = tickets.get();
-
-        if (currentTickets == null) {
-            return;
-        }
-
         KitchenTicket matchingTicket = null;
 
-        for (KitchenTicket ticket : currentTickets) {
+        for (KitchenTicket ticket : tickets) {
             // Ticket IDs are ints; compare as text so "7" matches order 7.
             if (orderId.strip().equals(Integer.toString(ticket.getOrderId()))) {
                 matchingTicket = ticket;

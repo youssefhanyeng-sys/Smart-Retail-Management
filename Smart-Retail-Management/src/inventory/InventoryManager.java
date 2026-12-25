@@ -2,26 +2,23 @@ package inventory;
 
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
-
+import authentication_and_security.PermissionCheck;
 import order.Order;
-import order.OrderStatus;
 import order.OrderItem;
-
+import order.OrderStatus;
 import product.*;
-
+import transaction.Transaction;
 import transaction.purchase.Purchase;
 import transaction.purchase.PurchaseItem;
-import transaction.sale.Sale;
-import transaction.sale.SaleItem;
 import transaction.returns.Return;
 import transaction.returns.ReturnItem;
-
+import transaction.sale.Sale;
+import transaction.sale.SaleItem;
 import util.IdGenerator;
 
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
-import java.util.function.BiPredicate;
 
 public final class InventoryManager {
 
@@ -52,7 +49,7 @@ public final class InventoryManager {
 
     private final IdGenerator ids;
 
-    private final BiPredicate<Employee, Permission> allowed;
+    private final PermissionCheck allowed;
 
     private final List<StockMovement> ledger =
             new ArrayList<>();
@@ -64,7 +61,7 @@ public final class InventoryManager {
     public InventoryManager(
             Clock clock,
             IdGenerator ids,
-            BiPredicate<Employee, Permission> allowed) {
+            PermissionCheck allowed) {
 
         this.clock = Objects.requireNonNull(clock);
 
@@ -105,26 +102,37 @@ public final class InventoryManager {
         Map<String, List<StockMovement>> byTransaction = new HashMap<>();
         for (StockMovement movement : history) {
             switch (movement.getType()) {
-                case SALE, RETURN -> byTransaction
-                        .computeIfAbsent(movement.getTransactionId(), key -> new ArrayList<>())
-                        .add(movement);
-                default -> ledger.add(movement);
+                case SALE:
+                case RETURN:
+                    if (!byTransaction.containsKey(movement.getTransactionId())) {
+                        byTransaction.put(movement.getTransactionId(), new ArrayList<>());
+                    }
+                    byTransaction.get(movement.getTransactionId()).add(movement);
+                    break;
+                default:
+                    ledger.add(movement);
+                    break;
             }
         }
         Map<Integer, Order> ordersById = new HashMap<>();
         for (Order order : orders) ordersById.put(order.getOrderId(), order);
-        for (var transaction : transactions) {
+        for (Transaction transaction : transactions) {
             List<StockMovement> moved = byTransaction.getOrDefault(
                     Integer.toString(transaction.getTransactionId()), List.of());
-            if (transaction instanceof Sale sale) {
+            if (transaction instanceof Sale) {
+                Sale sale = (Sale) transaction;
                 posted.put(sale.getTransactionId(), List.copyOf(moved));
                 postedOrders.add(sale.getOrderId());
                 Order order = ordersById.get(sale.getOrderId());
                 if (order != null) postedSaleOrders.put(sale.getTransactionId(), order);
-            } else if (transaction instanceof Return refund) {
+            } else if (transaction instanceof Return) {
+                Return refund = (Return) transaction;
                 postedReturns.put(refund.getTransactionId(), List.copyOf(moved));
-                restoredBySale.computeIfAbsent(refund.getOriginalSaleId(), key -> new ArrayList<>())
-                        .addAll(moved);
+                int saleId = refund.getOriginalSaleId();
+                if (!restoredBySale.containsKey(saleId)) {
+                    restoredBySale.put(saleId, new ArrayList<>());
+                }
+                restoredBySale.get(saleId).addAll(moved);
             }
         }
         revision++;
@@ -155,7 +163,7 @@ public final class InventoryManager {
     private void requireManager(Employee actor) {
 
         if (actor == null
-                || !allowed.test(
+                || !allowed.isAllowed(
                 actor,
                 Permission.MANAGE_INVENTORY
         )) {
@@ -313,7 +321,7 @@ public final class InventoryManager {
     private boolean enough(
             Map<String, BigDecimal> demand) {
 
-        for (var entry : demand.entrySet()) {
+        for (Map.Entry<String, BigDecimal> entry : demand.entrySet()) {
 
             if (!items.containsKey(entry.getKey())
                     || getAvailableQuantity(entry.getKey())
@@ -344,7 +352,8 @@ public final class InventoryManager {
             return false;
         }
 
-        if (product instanceof WeightedProduct weighted) {
+        if (product instanceof WeightedProduct) {
+            WeightedProduct weighted = (WeightedProduct) product;
 
             return item.getBaseUnit() == MeasurementUnit.GRAM
                     && getAvailableQuantity(item.getStockId())
@@ -525,18 +534,16 @@ public final class InventoryManager {
 
             for (OrderItem line : lines) {
 
-                requirements(line).forEach(
-                        (key, quantity) ->
-                                total.merge(
-                                        key,
-                                        quantity,
-                                        BigDecimal::add
-                                )
-                );
+                Map<String, BigDecimal> needed = requirements(line);
+                for (String stockId : needed.keySet()) {
+                    total.put(stockId, total.getOrDefault(stockId, BigDecimal.ZERO).add(needed.get(stockId)));
+                }
             }
 
-        } catch (IllegalArgumentException
-                 | IllegalStateException exception) {
+        } catch (IllegalArgumentException exception) {
+
+            return false;
+        } catch (IllegalStateException exception) {
 
             return false;
         }
@@ -634,10 +641,9 @@ public final class InventoryManager {
         Map<String, StockBatch> working =
                 new LinkedHashMap<>();
 
-        batches.forEach(
-                (id, batch) ->
-                        working.put(id, copy(batch))
-        );
+        for (StockBatch batch : batches.values()) {
+            working.put(batch.getBatchId(), copy(batch));
+        }
 
         Map<Integer, Map<String, BigDecimal>> demand =
                 new LinkedHashMap<>();
@@ -652,13 +658,13 @@ public final class InventoryManager {
                     requirements(line)
             );
 
-            var allocations = FefoPlanner.plan(
+            List<FefoPlanner.Allocation> allocations = FefoPlanner.plan(
                     demand.get(line.getLineId()),
                     working.values(),
                     now.toLocalDate()
             );
 
-            for (var allocation : allocations) {
+            for (FefoPlanner.Allocation allocation : allocations) {
 
                 working.get(allocation.getBatchId())
                         .deduct(allocation.getQuantity());
@@ -830,7 +836,7 @@ public final class InventoryManager {
                 allocations) {
 
             StockBatch batch =
-                    batches.get(allocation.batchId());
+                    batches.get(allocation.getBatchId());
 
             if (batch == null) {
 
@@ -847,7 +853,7 @@ public final class InventoryManager {
             }
 
             if (batch.getUnitCost().compareTo(
-                    allocation.unitCost()
+                    allocation.getUnitCost()
             ) != 0) {
 
                 throw new IllegalStateException(
@@ -855,14 +861,11 @@ public final class InventoryManager {
                 );
             }
 
-            batchTotals.merge(
-                    allocation.batchId(),
-                    allocation.quantity(),
-                    BigDecimal::add
-            );
+            batchTotals.put(allocation.getBatchId(),
+                    batchTotals.getOrDefault(allocation.getBatchId(), BigDecimal.ZERO).add(allocation.getQuantity()));
         }
 
-        for (var entry : batchTotals.entrySet()) {
+        for (Map.Entry<String, BigDecimal> entry : batchTotals.entrySet()) {
 
             StockBatch batch =
                     batches.get(entry.getKey());
@@ -916,8 +919,10 @@ public final class InventoryManager {
 
             return true;
 
-        } catch (IllegalArgumentException
-                 | IllegalStateException exception) {
+        } catch (IllegalArgumentException exception) {
+
+            return false;
+        } catch (IllegalStateException exception) {
 
             return false;
         }
@@ -1010,13 +1015,13 @@ public final class InventoryManager {
             movements.add(
                     new StockMovement(
                             Integer.toString(movementId),
-                            allocation.batchId(),
+                            allocation.getBatchId(),
                             Integer.toString(returnId),
-                            Integer.toString(allocation.saleLineId()),
+                            Integer.toString(allocation.getSaleLineId()),
                             Integer.toString(transaction.getEmployeeId()),
                             MovementType.RETURN,
-                            allocation.quantity(),
-                            allocation.unitCost(),
+                            allocation.getQuantity(),
+                            allocation.getUnitCost(),
                             now,
                             "Restore stock from sale " + saleId
                     )

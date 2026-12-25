@@ -4,9 +4,6 @@ import receipt.Receipt;
 import receipt.ReceiptService;
 import ui.gui.ScreenController.Screen;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.print.PrinterAbortException;
 import java.awt.print.PrinterException;
@@ -16,16 +13,17 @@ import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutionException;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
 
 /** Read-only history. The source supplies issued receipts, newest first. */
 public final class ReceiptScreen extends JPanel {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd MMM  HH:mm", Locale.ENGLISH);
     private static final Color INK = new Color(24, 55, 49);
-    private final Supplier<List<Receipt>> source;
+    private final ReceiptSource source;
     private final ReceiptService service;
     private final ScreenController controller;
     private final JComboBox<String> field = new JComboBox<>(new String[]{"Receipt #", "Order #", "Sale #", "Customer"});
@@ -40,7 +38,7 @@ public final class ReceiptScreen extends JPanel {
     private final JButton save = new JButton("Save text…");
     private boolean busy;
 
-    ReceiptScreen(Supplier<List<Receipt>> source, ReceiptService service, ScreenController controller) {
+    ReceiptScreen(ReceiptSource source, ReceiptService service, ScreenController controller) {
         super(new BorderLayout(14, 10));
         this.source = source;
         this.service = service;
@@ -152,18 +150,26 @@ public final class ReceiptScreen extends JPanel {
         model.clear();
         if (!busy) message.setText(" ");
         for (Receipt receipt : source.get()) {
-            boolean match = term.isEmpty() || switch (field.getSelectedIndex()) {
-                case 0 -> term.equals(Integer.toString(receipt.getReceiptNumber()));
-                case 1 -> term.equals(Integer.toString(receipt.getOrderNumber()));
-                case 2 -> term.equals(Integer.toString(receipt.getSaleId()));
-                default -> receipt.getCustomerName().toLowerCase(Locale.ROOT).contains(term);
-            };
-            if (match) model.addElement(receipt);
+            if (term.isEmpty() || matches(receipt, term)) model.addElement(receipt);
         }
         if (model.isEmpty()) displayReceipt(null);
         else {
             history.setSelectedIndex(0);
             history.ensureIndexIsVisible(0);
+        }
+    }
+
+    /** Compares the search text with the field chosen in the drop-down list. */
+    private boolean matches(Receipt receipt, String term) {
+        switch (field.getSelectedIndex()) {
+            case 0:
+                return term.equals(Integer.toString(receipt.getReceiptNumber()));
+            case 1:
+                return term.equals(Integer.toString(receipt.getOrderNumber()));
+            case 2:
+                return term.equals(Integer.toString(receipt.getSaleId()));
+            default:
+                return receipt.getCustomerName().toLowerCase(Locale.ROOT).contains(term);
         }
     }
 
@@ -198,9 +204,11 @@ public final class ReceiptScreen extends JPanel {
             }
             job.setJobName("Training receipt " + receipt.getReceiptNumber());
             job.setPrintable(service.printableReceipt(receipt));
-            if (job.printDialog()) sendToPrinter(receipt, job::print);
+            if (job.printDialog()) sendToPrinter(receipt, () -> job.print());
             else message.setText("Printing cancelled.");
-        } catch (SecurityException | HeadlessException unavailable) {
+        } catch (SecurityException unavailable) {
+            message.setText("Printing unavailable. Save a text copy instead.");
+        } catch (HeadlessException unavailable) {
             message.setText("Printing unavailable. Save a text copy instead.");
         }
     }
@@ -230,7 +238,6 @@ public final class ReceiptScreen extends JPanel {
 
     boolean isBusy() { return busy; }
 
-    @FunctionalInterface
     interface Output {
         void run() throws IOException, PrinterException;
     }
@@ -256,12 +263,17 @@ public final class ReceiptScreen extends JPanel {
                     Thread.currentThread().interrupt();
                     message.setText("Output interrupted. Check the destination before retrying.");
                 } catch (ExecutionException failure) {
-                    String feedback = switch (failure.getCause()) {
-                        case FileAlreadyExistsException exists -> "File already exists. Choose another name.";
-                        case PrinterAbortException cancelled -> "Printing cancelled.";
-                        case PrinterException printer -> "Printing failed. Check the printer or save a text copy.";
-                        default -> "Receipt output failed. Check the destination and try again.";
-                    };
+                    Throwable cause = failure.getCause();
+                    String feedback;
+                    if (cause instanceof FileAlreadyExistsException) {
+                        feedback = "File already exists. Choose another name.";
+                    } else if (cause instanceof PrinterAbortException) {
+                        feedback = "Printing cancelled.";
+                    } else if (cause instanceof PrinterException) {
+                        feedback = "Printing failed. Check the printer or save a text copy.";
+                    } else {
+                        feedback = "Receipt output failed. Check the destination and try again.";
+                    }
                     message.setText(feedback);
                 }
             }

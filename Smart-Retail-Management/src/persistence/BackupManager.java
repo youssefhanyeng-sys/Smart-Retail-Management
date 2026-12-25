@@ -1,8 +1,11 @@
 package persistence;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -21,6 +24,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Manages flat, versioned snapshot folders without writing the live snapshot pointer. */
@@ -32,7 +36,6 @@ public final class BackupManager {
             "backup-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}\\.\\d{9}Z-[a-f0-9-]{36}-([a-f0-9]{64})");
 
     /** FileDataStore's reader must check the schema and rebuild a fresh state from this directory only. */
-    @FunctionalInterface
     public interface SnapshotLoader {
         AppState loadSnapshot(Path directory) throws IOException;
     }
@@ -62,21 +65,31 @@ public final class BackupManager {
         Files.createDirectories(backupDirectory);
         Path staging = Files.createTempDirectory(backupDirectory, ".pending-");
         try {
-            try (var files = Files.newDirectoryStream(source)) {
+            DirectoryStream<Path> files = Files.newDirectoryStream(source);
+            try {
                 for (Path file : files) {
                     requireFile(file);
                     Path target = staging.resolve(file.getFileName());
                     if (file.getFileName().toString().equals(SnapshotTables.Table.EMPLOYEES.file)) {
                         Files.createFile(target);
                         PrivateFile.restrict(target);
-                        try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
-                             var out = Files.newOutputStream(target)) {
-                            in.transferTo(out);
+                        InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
+                        try {
+                            OutputStream out = Files.newOutputStream(target);
+                            try {
+                                in.transferTo(out);
+                            } finally {
+                                out.close();
+                            }
+                        } finally {
+                            in.close();
                         }
                     } else {
                         Files.copy(file, target, LinkOption.NOFOLLOW_LINKS);
                     }
                 }
+            } finally {
+                files.close();
             }
             if (verify(staging) != version || !manifestHash.equals(sha256(staging.resolve(MANIFEST)))) {
                 throw new IOException("Snapshot changed during backup");
@@ -86,16 +99,20 @@ public final class BackupManager {
             String time = TIMESTAMP.format(Instant.now()).replace(':', '-');
             Path destination = backupDirectory.resolve("backup-" + time + "-" + UUID.randomUUID() + "-" + manifestHash);
             return Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException | RuntimeException failure) {
-            try {
-                try (var files = Files.newDirectoryStream(staging)) {
-                    for (Path file : files) Files.delete(file);
-                }
-                Files.delete(staging);
-            } catch (IOException cleanup) {
-                failure.addSuppressed(cleanup);
-            }
+        } catch (IOException failure) {
+            cleanUp(staging, failure);
             throw failure;
+        } catch (RuntimeException failure) {
+            cleanUp(staging, failure);
+            throw failure;
+        }
+    }
+
+    private static void cleanUp(Path staging, Exception failure) {
+        try {
+            FileDataStore.deleteFlat(staging);
+        } catch (IOException cleanup) {
+            failure.addSuppressed(cleanup);
         }
     }
 
@@ -106,10 +123,15 @@ public final class BackupManager {
     public void pruneBackups(int keep) {
         if (Files.notExists(backupDirectory)) return;
         List<Path> backups = new ArrayList<>();
-        try (var entries = Files.newDirectoryStream(backupDirectory, "backup-*")) {
-            for (Path entry : entries)
-                if (BACKUP_NAME.matcher(entry.getFileName().toString()).matches()
-                        && Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) backups.add(entry);
+        try {
+            DirectoryStream<Path> entries = Files.newDirectoryStream(backupDirectory, "backup-*");
+            try {
+                for (Path entry : entries)
+                    if (BACKUP_NAME.matcher(entry.getFileName().toString()).matches()
+                            && Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) backups.add(entry);
+            } finally {
+                entries.close();
+            }
         } catch (IOException unreadable) {
             return;
         }
@@ -129,7 +151,7 @@ public final class BackupManager {
         if (!backupDirectory.equals(directory.getParent()) || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Not a managed backup: " + directory);
         }
-        var name = BACKUP_NAME.matcher(directory.getFileName().toString());
+        Matcher name = BACKUP_NAME.matcher(directory.getFileName().toString());
         if (!name.matches() || !name.group(1).equals(sha256(directory.resolve(MANIFEST)))) {
             throw new IOException("Invalid backup name or changed manifest: " + directory);
         }
@@ -140,7 +162,8 @@ public final class BackupManager {
     public List<Path> listBackups() throws IOException {
         List<Path> valid = new ArrayList<>();
         if (Files.notExists(backupDirectory)) return List.of();
-        try (var entries = Files.newDirectoryStream(backupDirectory, "backup-*")) {
+        DirectoryStream<Path> entries = Files.newDirectoryStream(backupDirectory, "backup-*");
+        try {
             for (Path entry : entries) {
                 try {
                     restoreBackup(entry);
@@ -149,6 +172,8 @@ public final class BackupManager {
                     // One unreadable backup must not prevent recovery from another.
                 }
             }
+        } finally {
+            entries.close();
         }
         valid.sort(null);
         return List.copyOf(valid);
@@ -192,7 +217,8 @@ public final class BackupManager {
             if (key.startsWith(HASH_PREFIX)) expected.add(key.substring(HASH_PREFIX.length()));
         }
         if (expected.isEmpty()) throw new IOException("Missing file checksums");
-        try (var files = Files.newDirectoryStream(directory)) {
+        DirectoryStream<Path> files = Files.newDirectoryStream(directory);
+        try {
             for (Path file : files) {
                 String name = file.getFileName().toString();
                 if (name.equals(MANIFEST)) continue;
@@ -201,6 +227,8 @@ public final class BackupManager {
                     throw new IOException("Unexpected file or checksum mismatch: " + name);
                 }
             }
+        } finally {
+            files.close();
         }
         if (!expected.isEmpty()) throw new IOException("Missing snapshot files: " + expected);
         return versionOf(manifest);
@@ -214,8 +242,13 @@ public final class BackupManager {
     static Properties readProperties(Path file) throws IOException {
         requireFile(file);
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            properties.load(reader);
+        try {
+            Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8);
+            try {
+                properties.load(reader);
+            } finally {
+                reader.close();
+            }
         } catch (IllegalArgumentException malformed) {
             throw new IOException("Malformed properties: " + file, malformed);
         }
@@ -223,12 +256,17 @@ public final class BackupManager {
     }
 
     static String sha256(Path file) throws IOException {
-        try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
-            return HexFormat.of().formatHex(digest.digest());
+        try {
+            InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
+            try {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+                return HexFormat.of().formatHex(digest.digest());
+            } finally {
+                input.close();
+            }
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 unavailable", impossible);
         }

@@ -1,11 +1,11 @@
 package authentication_and_security;
 
-import java.io.IOException;
-import java.util.Objects;
-
 import Shifts.AuditLog.Action;
 import persistence.AppState;
 import persistence.StateCoordinator;
+
+import java.io.IOException;
+import java.util.Objects;
 
 public final class StaffPasswordRecovery {
     private final StateCoordinator coordinator;
@@ -16,13 +16,16 @@ public final class StaffPasswordRecovery {
 
     public String issueCode(String username, char[] currentPassword) throws IOException {
         try {
-            return coordinator.update(state -> {
+            synchronized (coordinator) {
+                AppState state = coordinator.startChange();
                 Employee employee = findActive(state, username);
                 if (employee == null || !employee.verifyPassword(currentPassword)) {
                     throw new IllegalArgumentException("Unable to create recovery code.");
                 }
-                return employee.issueRecoveryCode();
-            });
+                String result = employee.issueRecoveryCode();
+                coordinator.saveChange(state);
+                return result;
+            }
         } finally {
             Password.clear(currentPassword);
         }
@@ -33,14 +36,15 @@ public final class StaffPasswordRecovery {
             if (replacement == null || replacement.length < 15 || replacement.length > 128) {
                 throw new IllegalArgumentException("Use a password of 15 to 128 characters.");
             }
-            coordinator.update(state -> {
+            synchronized (coordinator) {
+                AppState state = coordinator.startChange();
                 Employee employee = findActive(state, username);
                 if (employee == null || !employee.resetWithRecoveryCode(code, replacement)) {
                     throw new IllegalArgumentException("Unable to reset password. Check your recovery code.");
                 }
                 state.log(employee, Action.PASSWORD, employee.getEmployeeId());
-                return null;
-            });
+                coordinator.saveChange(state);
+            }
         } finally {
             Password.clear(replacement);
         }

@@ -2,13 +2,13 @@ package authentication_and_security;
 
 import Shifts.AuditLog.Action;
 import Shifts.Shift;
-import business_errors.BusinessException;
 import business_errors.BusinessException.BusinessCode;
+import business_errors.BusinessException;
 import persistence.AppState;
+import util.IdGenerator.Category;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import util.IdGenerator.Category;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -101,12 +101,23 @@ public final class EmployeeManager {
                     throw new BusinessException(BusinessCode.ACCESS_DENIED);
                 }
                 String id = Integer.toString(state.nextId(Category.EMPLOYEE));
-                Employee employee = switch (role) {
-                    case OWNER -> new Owner(id, fullName, phone, email, username, checkedSalary, hireDate, password);
-                    case MANAGER -> new Manager(id, fullName, phone, email, username, checkedSalary, hireDate, password);
-                    case CASHIER -> new Cashier(id, fullName, phone, email, username, checkedSalary, hireDate, password);
-                    case BARISTA -> new Barista(id, fullName, phone, email, username, checkedSalary, hireDate, password);
-                };
+                Employee employee;
+                switch (role) {
+                    case OWNER:
+                        employee = new Owner(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                        break;
+                    case MANAGER:
+                        employee = new Manager(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                        break;
+                    case CASHIER:
+                        employee = new Cashier(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                        break;
+                    case BARISTA:
+                        employee = new Barista(id, fullName, phone, email, username, checkedSalary, hireDate, password);
+                        break;
+                    default:
+                        throw new IllegalStateException("Unexpected value: " + (role));
+                }
                 addEmployee(actor, employee);
                 return employee;
             }

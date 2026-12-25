@@ -87,16 +87,16 @@ classDiagram
         #save(String, Change) boolean
     }
     MainFrame --> ScreenController
-    MainFrame --> LivePOSScreen : Till
+    MainFrame --> POSScreen : Till
     MainFrame --> KitchenScreen : Kitchen
-    MainFrame --> LiveRefundScreen : Receipts
-    MainFrame --> LiveShiftScreen : My shift
-    MainFrame --> TodayScreen : Today
-    LivePOSScreen ..> CheckoutDialog
-    LivePOSScreen ..> CustomerDialog
-    LivePOSScreen ..> CustomizationDialog
+    MainFrame --> ReturnManagementScreen : Receipts
+    MainFrame --> MyShiftScreen : My shift
+    MainFrame --> OwnerDashboard : Today
+    POSScreen ..> CheckoutDialog
+    POSScreen ..> CustomerDialog
+    POSScreen ..> CustomizationDialog
     ReportsScreen ..> SalesChart
-    BackOfficeScreen <|-- TodayScreen
+    BackOfficeScreen <|-- OwnerDashboard
     BackOfficeScreen <|-- ReportsScreen
     BackOfficeScreen <|-- SupplierManagementScreen
     BackOfficeScreen <|-- ShiftManagementScreen

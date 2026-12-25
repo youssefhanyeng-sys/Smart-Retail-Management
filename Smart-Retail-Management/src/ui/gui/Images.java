@@ -1,7 +1,5 @@
 package ui.gui;
 
-import javax.imageio.ImageIO;
-import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -9,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.imageio.ImageIO;
+import javax.swing.*;
 
 /** Loads bundled café photography and renders rounded cover-cropped image panels. */
 final class Images {
@@ -20,10 +20,15 @@ final class Images {
     static BufferedImage coffeeHero() {
         if (heroLoaded) return cachedHero;
         heroLoaded = true;
-        try (InputStream stream = Images.class.getResourceAsStream("/ui/gui/assets/coffee-hero.jpg")) {
+        try {
+            InputStream stream = Images.class.getResourceAsStream("/ui/gui/assets/coffee-hero.jpg");
             if (stream != null) {
-                cachedHero = ImageIO.read(stream);
-                return cachedHero;
+                try {
+                    cachedHero = ImageIO.read(stream);
+                    return cachedHero;
+                } finally {
+                    stream.close();
+                }
             }
         } catch (IOException ignored) { }
 
