@@ -1,14 +1,16 @@
 package ui.gui;
 
 import kitchen.KitchenService.PreparationTicket;
+import kitchen.KitchenService;
 import order.OrderStatus;
 import ui.gui.ScreenController.Screen;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.text.View;
 
 /** Reads the same queue that checkout fills. No local copy of order status. */
 public final class KitchenScreen extends JPanel {
@@ -55,7 +57,9 @@ public final class KitchenScreen extends JPanel {
         add(tools, BorderLayout.NORTH);
         JPanel board = new JPanel(new GridLayout(1, 3, 14, 0));
         board.setOpaque(false);
-        lanes.forEach(board::add);
+        for (Lane lane : lanes) {
+            board.add(lane);
+        }
         add(board, BorderLayout.CENTER);
     }
 
@@ -73,7 +77,11 @@ public final class KitchenScreen extends JPanel {
             for (Lane lane : lanes) lane.display(tickets);
             summary.setText(tickets.isEmpty() ? "No open tickets. Paid drinks will appear here."
                     : mode + "   •   " + tickets.size() + (tickets.size() == 1 ? " open ticket" : " open tickets"));
-        } catch (SecurityException | IllegalStateException failure) {
+        } catch (SecurityException failure) {
+            for (Lane lane : lanes) lane.display(List.of());
+            summary.setText("Queue unavailable");
+            controller.showError("Could not read the kitchen queue. Check access and refresh.");
+        } catch (IllegalStateException failure) {
             for (Lane lane : lanes) lane.display(List.of());
             summary.setText("Queue unavailable");
             controller.showError("Could not read the kitchen queue. Check access and refresh.");
@@ -84,26 +92,32 @@ public final class KitchenScreen extends JPanel {
         if (!canUseBoard() || !action.isEnabled()) return;
         action.setEnabled(false);
         try {
-            OrderStatus next = shop.advance(ticket.ticketId(), ticket.status());
+            OrderStatus next = shop.advance(ticket.getTicketId(), ticket.getStatus());
             refresh();
             if (next == OrderStatus.COMPLETED)
-                summary.setText("Order #" + ticket.orderNumber() + " delivered.    " + summary.getText());
-        } catch (IllegalArgumentException | IllegalStateException | SecurityException failure) {
+                summary.setText("Order #" + ticket.getOrderNumber() + " delivered.    " + summary.getText());
+        } catch (IllegalArgumentException failure) {
+            refresh();
+            controller.showError("Ticket changed or access denied. Check the refreshed queue.");
+        } catch (IllegalStateException failure) {
+            refresh();
+            controller.showError("Ticket changed or access denied. Check the refreshed queue.");
+        } catch (SecurityException failure) {
             refresh();
             controller.showError("Ticket changed or access denied. Check the refreshed queue.");
         }
     }
 
     private static String description(PreparationTicket ticket) {
-        StringBuilder text = new StringBuilder(ticket.pickupName());
-        if (ticket.tableNumber() > 0) text.append("   •   Table ").append(ticket.tableNumber());
-        for (var line : ticket.lines()) {
-            text.append("\n\n").append(line.quantity().toPlainString()).append(" × ").append(line.product());
-            if (!line.size().isBlank()) text.append(" · ").append(line.size());
-            for (String option : line.options()) text.append("\n+ ").append(option);
-            if (!line.instructions().isBlank()) text.append("\nNote: ").append(line.instructions());
+        StringBuilder text = new StringBuilder(ticket.getPickupName());
+        if (ticket.getTableNumber() > 0) text.append("   •   Table ").append(ticket.getTableNumber());
+        for (KitchenService.PreparationLine line : ticket.getLines()) {
+            text.append("\n\n").append(line.getQuantity().toPlainString()).append(" × ").append(line.getProduct());
+            if (!line.getSize().isBlank()) text.append(" · ").append(line.getSize());
+            for (String option : line.getOptions()) text.append("\n+ ").append(option);
+            if (!line.getInstructions().isBlank()) text.append("\nNote: ").append(line.getInstructions());
         }
-        if (!ticket.notes().isBlank()) text.append("\n\nOrder note: ").append(ticket.notes());
+        if (!ticket.getNotes().isBlank()) text.append("\n\nOrder note: ").append(ticket.getNotes());
         return text.toString();
     }
 
@@ -145,8 +159,8 @@ public final class KitchenScreen extends JPanel {
         void display(List<PreparationTicket> tickets) {
             stack.removeAll();
             int count = 0;
-            for (var ticket : tickets) {
-                if (ticket.status() != stage) continue;
+            for (PreparationTicket ticket : tickets) {
+                if (ticket.getStatus() != stage) continue;
                 stack.add(card(ticket));
                 stack.add(Box.createVerticalStrut(10));
                 count++;
@@ -169,21 +183,21 @@ public final class KitchenScreen extends JPanel {
                     return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
                 }
             };
-            panel.setName("ticket-" + ticket.ticketId());
+            panel.setName("ticket-" + ticket.getTicketId());
             panel.setBackground(Theme.SURFACE);
             panel.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(0, 4, 0, 0, accent),
                     BorderFactory.createCompoundBorder(
                             BorderFactory.createLineBorder(Theme.BORDER, 1),
                             new EmptyBorder(12, 12, 12, 12))));
-            JLabel number = new JLabel("Order #" + ticket.orderNumber() + "   ·   " + TIME.format(ticket.queuedAt()));
+            JLabel number = new JLabel("Order #" + ticket.getOrderNumber() + "   ·   " + TIME.format(ticket.getQueuedAt()));
             number.setForeground(INK);
             number.setFont(Theme.font(Font.BOLD, 14f));
             panel.add(number, BorderLayout.NORTH);
             JTextArea items = new JTextArea(description(ticket)) {
                 @Override public Dimension getPreferredSize() {
                     int width = Math.max(140, scroll.getViewport().getWidth() - 46);
-                    var view = getUI().getRootView(this);
+                    View view = getUI().getRootView(this);
                     view.setSize(width, Integer.MAX_VALUE);
                     return new Dimension(1, (int) Math.ceil(view.getPreferredSpan(javax.swing.text.View.Y_AXIS)));
                 }
@@ -196,7 +210,7 @@ public final class KitchenScreen extends JPanel {
             items.setForeground(Theme.TEXT);
             panel.add(items, BorderLayout.CENTER);
             JButton action = Theme.primaryButton(command);
-            action.getAccessibleContext().setAccessibleName(command + " for order " + ticket.orderNumber());
+            action.getAccessibleContext().setAccessibleName(command + " for order " + ticket.getOrderNumber());
             action.addActionListener(event -> advance(ticket, action));
             panel.add(action, BorderLayout.SOUTH);
             return panel;

@@ -1,3 +1,4 @@
+import Setup.StoreSettings;
 import authentication_and_security.StaffPasswordRecovery;
 import persistence.FileDataStore;
 import persistence.StateCoordinator;
@@ -6,11 +7,11 @@ import ui.console.ConsoleUI;
 import ui.gui.MainFrame;
 import ui.gui.StaffRecoveryDialog;
 
-import javax.swing.SwingUtilities;
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import javax.swing.SwingUtilities;
 
 public class App {
     public static void main(String[] args) {
@@ -53,7 +54,11 @@ public class App {
                 return;
             }
             loadApplication(directory, mode.equals("--gui"));
-        } catch (IOException | UncheckedIOException failure) {
+        } catch (IOException failure) {
+            System.err.println("Storage error: " + failure.getMessage());
+            System.err.println("Check the data directory and verified backups before retrying.");
+            System.exit(1);
+        } catch (UncheckedIOException failure) {
             System.err.println("Storage error: " + failure.getMessage());
             System.err.println("Check the data directory and verified backups before retrying.");
             System.exit(1);
@@ -72,7 +77,7 @@ public class App {
         StoreSetup setup = new StoreSetup(state, firstRun);
         if (gui) {
             ui.gui.Theme.install();
-            var settings = setup.currentSettings();
+            StoreSettings settings = setup.currentSettings();
             SwingUtilities.invokeLater(() -> ui.gui.SplashIntro.play(
                     () -> new MainFrame(setup, settings).setVisible(true)));
         } else {

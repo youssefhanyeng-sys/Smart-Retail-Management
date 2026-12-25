@@ -1,10 +1,12 @@
 package ui.gui;
 
 import order.OrderItem;
+import order.SelectedOption;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Shared display helpers for amounts and basket lines. */
 final class Money {
@@ -26,8 +28,10 @@ final class Money {
     }
 
     static String describe(OrderItem item) {
-        String extras = item.getOptions().stream().map(o -> o.getOption().getName())
-                .collect(Collectors.joining(", "));
-        return (extras + " " + item.getSpecialInstructions()).strip();
+        List<String> names = new ArrayList<>();
+        for (SelectedOption selected : item.getOptions()) {
+            names.add(selected.getOption().getName());
+        }
+        return (String.join(", ", names) + " " + item.getSpecialInstructions()).strip();
     }
 }

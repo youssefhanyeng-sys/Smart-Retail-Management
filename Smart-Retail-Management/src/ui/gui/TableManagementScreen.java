@@ -1,8 +1,22 @@
 package ui.gui;
 
-import dining_table_session.TableManager;
 import dining_table_session.TableManager.Availability;
+import dining_table_session.TableManager;
 
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.prefs.Preferences;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
@@ -11,21 +25,9 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
-import java.awt.BorderLayout;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.GridLayout;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.prefs.Preferences;
 
 public class TableManagementScreen extends ManagementScreen {
     private static final String CAMERA_APP_NAME = "Table-Camera.app";
@@ -71,7 +73,7 @@ public class TableManagementScreen extends ManagementScreen {
         setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
         setPreferredSize(new Dimension(560, 420));
 
-        var heading = new JPanel(new GridLayout(0, 1, 0, 5));
+        JPanel heading = new JPanel(new GridLayout(0, 1, 0, 5));
         heading.setOpaque(false);
         count.setFont(Theme.font(java.awt.Font.BOLD, 21f));
         count.setForeground(Theme.INK);
@@ -86,7 +88,7 @@ public class TableManagementScreen extends ManagementScreen {
         summaryPills.setOpaque(false);
         heading.add(summaryPills);
 
-        var buttonPanel = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
+        JPanel buttonPanel = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
         buttonPanel.setOpaque(false);
         JButton addTable = Theme.secondaryButton("Add table");
         addTable.setIcon(Icons.of(Icons.Glyph.PLUS, 14, Theme.INK));
@@ -115,7 +117,7 @@ public class TableManagementScreen extends ManagementScreen {
             buttonPanel.add(openCamera);
         }
 
-        var header = Theme.card(new BorderLayout(12, 0), 18, 22);
+        JPanel header = Theme.card(new BorderLayout(12, 0), 18, 22);
         header.add(heading, BorderLayout.CENTER);
         header.add(buttonPanel, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
@@ -168,11 +170,20 @@ public class TableManagementScreen extends ManagementScreen {
     private void cycleTable(int tableNumber) {
         manualMode = true;
         TableManager.CameraStatus current = manualTables.getOrDefault(tableNumber, TableManager.CameraStatus.AVAILABLE);
-        TableManager.CameraStatus next = switch (current) {
-            case AVAILABLE -> TableManager.CameraStatus.OCCUPIED;
-            case OCCUPIED -> TableManager.CameraStatus.CHECKING;
-            case CHECKING -> TableManager.CameraStatus.AVAILABLE;
-        };
+        TableManager.CameraStatus next;
+        switch (current) {
+            case AVAILABLE:
+                next = TableManager.CameraStatus.OCCUPIED;
+                break;
+            case OCCUPIED:
+                next = TableManager.CameraStatus.CHECKING;
+                break;
+            case CHECKING:
+                next = TableManager.CameraStatus.AVAILABLE;
+                break;
+            default:
+                throw new IllegalStateException("Unexpected value: " + (current));
+        }
         manualTables.put(tableNumber, next);
         persistManualSnapshot();
         displayed = null;
@@ -234,7 +245,12 @@ public class TableManagementScreen extends ManagementScreen {
         for (Path folder = workingDirectory.toAbsolutePath(); folder != null; folder = folder.getParent()) {
             candidates.add(folder.resolve("outputs").resolve(CAMERA_APP_NAME));
         }
-        return candidates.stream().filter(TableManagementScreen::supportsJavaFeed).findFirst().orElse(null);
+        for (Path path : candidates) {
+            if (TableManagementScreen.supportsJavaFeed(path)) {
+                return path;
+            }
+        }
+        return null;
     }
 
     static boolean supportsJavaFeed(Path app) {
@@ -246,12 +262,17 @@ public class TableManagementScreen extends ManagementScreen {
                     "-c", "Print :CFBundleIdentifier", "-c", "Print :CFBundleVersion",
                     app.resolve("Contents/Info.plist").toString()).redirectErrorStream(true).start();
             List<String> fields;
-            try (var output = plist.getInputStream()) {
+            InputStream output = plist.getInputStream();
+            try {
                 fields = new String(output.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+            } finally {
+                output.close();
             }
             return plist.waitFor() == 0 && fields.size() == 2 && CAMERA_BUNDLE_ID.equals(fields.get(0))
                     && Integer.parseInt(fields.get(1)) >= MIN_CAMERA_BUILD;
-        } catch (IOException | NumberFormatException e) {
+        } catch (IOException e) {
+            return false;
+        } catch (NumberFormatException e) {
             return false;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -271,7 +292,7 @@ public class TableManagementScreen extends ManagementScreen {
 
     void refresh() {
         Availability external = tableManager.getAvailability();
-        boolean freshExternal = external.live() && !external.tables().isEmpty();
+        boolean freshExternal = external.isLive() && !external.getTables().isEmpty();
         // Auto-switch to live camera mode when an external process writes a fresh snapshot
         if (freshExternal && manualMode && (System.currentTimeMillis() - lastSelfWriteMs > 3_500)) {
             manualMode = false;
@@ -281,7 +302,7 @@ public class TableManagementScreen extends ManagementScreen {
         if (showLiveCamera) {
             current = external;
             manualTables.clear();
-            manualTables.putAll(external.tables());
+            manualTables.putAll(external.getTables());
         } else {
             current = new Availability(manualTables, true);
         }
@@ -292,10 +313,20 @@ public class TableManagementScreen extends ManagementScreen {
         displayed = current;
 
         long available = current.availableCount();
-        long occupied = current.tables().values().stream().filter(s -> s == TableManager.CameraStatus.OCCUPIED).count();
-        long checking = current.tables().values().stream().filter(s -> s == TableManager.CameraStatus.CHECKING).count();
+        long occupied = 0;
+        for (TableManager.CameraStatus cameraStatus : current.getTables().values()) {
+            if (cameraStatus == TableManager.CameraStatus.OCCUPIED) {
+                occupied++;
+            }
+        }
+        long checking = 0;
+        for (TableManager.CameraStatus cameraStatus : current.getTables().values()) {
+            if (cameraStatus == TableManager.CameraStatus.CHECKING) {
+                checking++;
+            }
+        }
 
-        count.setText(available + " of " + current.tables().size() + " tables available");
+        count.setText(available + " of " + current.getTables().size() + " tables available");
         feedStatus.setText(showLiveCamera
                 ? "Live camera active  ·  " + tableManager.getCameraFile().getFileName()
                 : "Manual floor control  ·  Synced to table-availability.tsv");
@@ -310,48 +341,52 @@ public class TableManagementScreen extends ManagementScreen {
 
         model.setRowCount(0);
         floorGrid.removeAll();
-        current.tables().forEach((number, status) -> {
-            String labelText = switch (status) {
-                case AVAILABLE -> "Available";
-                case OCCUPIED -> "Occupied";
-                case CHECKING -> "Checking";
-            };
+        for (Map.Entry<Integer, TableManager.CameraStatus> entry : current.getTables().entrySet()) {
+            int number = entry.getKey();
+            String labelText;
+            Color textColor;
+            Color background;
+            Color hoverColor;
+            switch (entry.getValue()) {
+                case AVAILABLE:
+                    labelText = "Available";
+                    textColor = Theme.SUCCESS;
+                    background = Theme.SUCCESS_BG;
+                    hoverColor = new Color(240, 250, 244);
+                    break;
+                case OCCUPIED:
+                    labelText = "Occupied";
+                    textColor = Theme.DANGER;
+                    background = Theme.DANGER_BG;
+                    hoverColor = new Color(254, 244, 243);
+                    break;
+                default:
+                    labelText = "Checking";
+                    textColor = Theme.MUTED;
+                    background = Theme.SURFACE_ALT;
+                    hoverColor = Theme.GOLD_SOFT;
+                    break;
+            }
             model.addRow(new Object[]{"Table " + number, labelText});
-
-            java.awt.Color fg = switch (status) {
-                case AVAILABLE -> Theme.SUCCESS;
-                case OCCUPIED -> Theme.DANGER;
-                case CHECKING -> Theme.MUTED;
-            };
-            java.awt.Color bg = switch (status) {
-                case AVAILABLE -> Theme.SUCCESS_BG;
-                case OCCUPIED -> Theme.DANGER_BG;
-                case CHECKING -> Theme.SURFACE_ALT;
-            };
-            java.awt.Color borderHover = switch (status) {
-                case AVAILABLE -> new java.awt.Color(240, 250, 244);
-                case OCCUPIED -> new java.awt.Color(254, 244, 243);
-                case CHECKING -> Theme.GOLD_SOFT;
-            };
             JPanel card = Theme.card(new BorderLayout(0, 12), 20, 22);
             JPanel top = new JPanel(new BorderLayout());
             top.setOpaque(false);
             top.add(Theme.heading("Table " + number, 17.5f, Theme.INK), BorderLayout.WEST);
-            top.add(new JLabel(Icons.of(Icons.Glyph.TABLES, 18, fg)), BorderLayout.EAST);
+            top.add(new JLabel(Icons.of(Icons.Glyph.TABLES, 18, textColor)), BorderLayout.EAST);
             card.add(top, BorderLayout.NORTH);
 
             JPanel badgeRow = new JPanel(new BorderLayout());
             badgeRow.setOpaque(false);
             JPanel pillWrap = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
             pillWrap.setOpaque(false);
-            pillWrap.add(Theme.pill(labelText, fg, bg));
+            pillWrap.add(Theme.pill(labelText, textColor, background));
             badgeRow.add(pillWrap, BorderLayout.WEST);
             badgeRow.add(Theme.muted("Tap to switch", 11f), BorderLayout.EAST);
             card.add(badgeRow, BorderLayout.CENTER);
 
-            Animations.installCardHover(card, Theme.SURFACE, borderHover, () -> cycleTable(number));
+            Animations.installCardHover(card, Theme.SURFACE, hoverColor, () -> cycleTable(number));
             floorGrid.add(card);
-        });
+        }
         floorGrid.revalidate();
         floorGrid.repaint();
     }

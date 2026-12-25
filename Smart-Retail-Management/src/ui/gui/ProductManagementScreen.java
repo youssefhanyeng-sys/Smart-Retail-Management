@@ -1,17 +1,15 @@
 package ui.gui;
 
 import inventory.MeasurementUnit;
-import store.BackOffice;
 import store.BackOffice.CategoryView;
 import store.BackOffice.Ingredient;
 import store.BackOffice.ProductView;
 import store.BackOffice.Size;
 import store.BackOffice.SizeView;
 import store.BackOffice.StockView;
+import store.BackOffice;
 import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -20,23 +18,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 
 /** The menu: categories, items sold by the piece and drinks with a recipe for each size. */
 public class ProductManagementScreen extends BackOfficeScreen {
     private final BackOffice office;
-    private final Supplier<StaffSession> session;
-    private final Supplier<String> currency;
+    private final SessionSource session;
+    private final SettingsSource settings;
     private final DefaultTableModel rows = readOnly("Category", "Item", "Type", "Price", "Takes stock from", "On till");
     final JTable menuTable = table(rows);
     private final List<ProductView> shown = new ArrayList<>();
 
     final JComboBox<SizeView> priceSize = new JComboBox<>();
     final JTextField newPrice = new JTextField(7);
-    final JButton changePrice = button("Change price", this::changePrice);
-    final JButton editProduct = button("Edit", this::editSelectedProduct);
-    final JButton toggle = button("Hide from till", this::toggle);
-    final JButton remove = button("Remove from menu", this::remove);
+    final JButton changePrice = button("Change price", () -> changePrice());
+    final JButton editProduct = button("Edit", () -> editSelectedProduct());
+    final JButton toggle = button("Hide from till", () -> toggle());
+    final JButton remove = button("Remove from menu", () -> remove());
 
     final JComboBox<CategoryView> drinkCategory = new JComboBox<>();
     final JTextField drinkName = new JTextField(14);
@@ -54,10 +54,10 @@ public class ProductManagementScreen extends BackOfficeScreen {
     private final DefaultListModel<CategoryView> categoryRows = new DefaultListModel<>();
     final JTabbedPane forms = new JTabbedPane();
 
-    ProductManagementScreen(BackOffice office, Supplier<StaffSession> session, Supplier<String> currency) {
+    ProductManagementScreen(BackOffice office, SessionSource session, SettingsSource settings) {
         this.office = office;
         this.session = session;
-        this.currency = currency;
+        this.settings = settings;
 
         JPanel list = section("Menu");
         menuTable.getSelectionModel().addListSelectionListener(e -> {
@@ -70,7 +70,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
         selected.setOpaque(false);
         selected.add(new JLabel("Selected:"));
         priceSize.setRenderer((l, value, index, isSelected, focus) -> new DefaultListCellRenderer()
-                .getListCellRendererComponent(l, value == null ? "" : value.name(), index, isSelected, focus));
+                .getListCellRendererComponent(l, value == null ? "" : value.getName(), index, isSelected, focus));
         priceSize.getAccessibleContext().setAccessibleName("Size");
         newPrice.getAccessibleContext().setAccessibleName("New price");
         selected.add(priceSize);
@@ -113,12 +113,12 @@ public class ProductManagementScreen extends BackOfficeScreen {
         panel.add(middle, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new GridLayout(1, 3, 6, 0));
         buttons.setOpaque(false);
-        buttons.add(button("Add row", this::addRecipeRow));
+        buttons.add(button("Add row", () -> addRecipeRow()));
         buttons.add(button("Remove row", () -> {
             int row = recipeTable.getSelectedRow();
             if (row >= 0) recipe.removeRow(row);
         }));
-        buttons.add(button("Add drink", this::addDrink));
+        buttons.add(button("Add drink", () -> addDrink()));
         panel.add(buttons, BorderLayout.SOUTH);
         return panel;
     }
@@ -130,7 +130,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
                 "Each sale takes 1 piece of", itemStock), BorderLayout.NORTH);
         panel.add(note("For ready-made items such as pastries or bottled drinks. "
                 + "Add the stock item (counted in pieces) on the Stock screen first.", 300), BorderLayout.CENTER);
-        panel.add(button("Add item", this::addItem), BorderLayout.SOUTH);
+        panel.add(button("Add item", () -> addItem()), BorderLayout.SOUTH);
         return panel;
     }
 
@@ -139,28 +139,28 @@ public class ProductManagementScreen extends BackOfficeScreen {
         panel.setOpaque(false);
         JList<CategoryView> categories = new JList<>(categoryRows);
         categories.setCellRenderer((l, value, index, isSelected, focus) -> new DefaultListCellRenderer()
-                .getListCellRendererComponent(l, value.name() + "  (" + value.products() + " items)", index,
+                .getListCellRendererComponent(l, value.getName() + "  (" + value.getProducts() + " items)", index,
                         isSelected, focus));
         panel.add(new JScrollPane(categories), BorderLayout.CENTER);
         JPanel add = new JPanel(new GridLayout(0, 1, 0, 6));
         add.setOpaque(false);
         add.add(form("New category", categoryName));
-        add.add(button("Add category", this::addCategory));
+        add.add(button("Add category", () -> addCategory()));
         add.add(button("Rename selected category", () -> {
             CategoryView picked = categories.getSelectedValue();
             if (picked == null) {
                 report("Select a category in the list first.", true);
                 return;
             }
-            String next = JOptionPane.showInputDialog(this, "New name for \"" + picked.name() + "\":",
+            String next = JOptionPane.showInputDialog(this, "New name for \"" + picked.getName() + "\":",
                     "Rename category", JOptionPane.PLAIN_MESSAGE);
             if (next != null && !next.isBlank()) {
                 save("Renamed category to " + next.strip() + ".",
-                        () -> office.renameCategory(session.get(), picked.id(), next));
+                        () -> office.renameCategory(session.get(), picked.getId(), next));
             }
         }));
         add.add(button("Add starter categories", () -> {
-            var added = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
+            AtomicReference<List<String>> added = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
             if (save("", () -> added.set(office.addStarterCategories(session.get()))))
                 report(added.get().isEmpty() ? "The starter categories are already there."
                         : "Added " + String.join(", ", added.get()) + ".", false);
@@ -175,35 +175,60 @@ public class ProductManagementScreen extends BackOfficeScreen {
         String selectedId = selectedId();
         shown.clear();
         shown.addAll(office.products(current));
-        menuTable.getColumnModel().getColumn(3).setHeaderValue("Price (" + currency.get() + ")");
+        menuTable.getColumnModel().getColumn(3).setHeaderValue("Price (" + settings.get().getCurrency() + ")");
         menuTable.getTableHeader().repaint();
         rows.setRowCount(0);
         for (ProductView item : shown) {
-            String price = item.sizes().isEmpty() ? amount(item.price()) : String.join(", ", item.sizes().stream()
-                    .map(s -> s.name() + " " + amount(s.price())).toList());
-            rows.addRow(new Object[]{item.category(), item.name(), item.drink() ? "Drink" : "Item", price,
-                    item.drink() ? "Recipe" : item.stockName(), item.available() ? "Yes" : "Hidden"});
+            List<String> sizePrices = new ArrayList<>();
+            for (SizeView size : item.getSizes()) {
+                sizePrices.add(size.getName() + " " + amount(size.getPrice()));
+            }
+            String price = item.getSizes().isEmpty() ? amount(item.getPrice()) : String.join(", ", sizePrices);
+            rows.addRow(new Object[]{item.getCategory(), item.getName(), item.isDrink() ? "Drink" : "Item", price,
+                    item.isDrink() ? "Recipe" : item.getStockName(), item.isAvailable() ? "Yes" : "Hidden"});
         }
         if (selectedId != null) select(selectedId);
 
         List<CategoryView> categories = office.categories(current);
         categoryRows.clear();
-        categories.forEach(categoryRows::addElement);
+        for (CategoryView categoryView : categories) {
+            categoryRows.addElement(categoryView);
+        }
         for (JComboBox<CategoryView> box : List.of(drinkCategory, itemCategory)) {
             CategoryView picked = (CategoryView) box.getSelectedItem();
             box.removeAllItems();
-            categories.forEach(box::addItem);
-            if (picked != null) categories.stream().filter(c -> c.id().equals(picked.id())).findFirst()
-                    .ifPresent(box::setSelectedItem);
+            for (CategoryView categoryView : categories) {
+                box.addItem(categoryView);
+            }
+            if (picked != null) {
+                for (CategoryView categoryView : categories) {
+                    if (categoryView.getId().equals(picked.getId())) {
+                        box.setSelectedItem(categoryView);
+                        break;
+                    }
+                }
+            }
         }
         List<StockView> stock = office.stock(current);
         ingredientChoice.removeAllItems();
-        stock.forEach(ingredientChoice::addItem);
+        for (StockView stockView : stock) {
+            ingredientChoice.addItem(stockView);
+        }
         StockView pickedStock = (StockView) itemStock.getSelectedItem();
         itemStock.removeAllItems();
-        stock.stream().filter(s -> s.unit() == MeasurementUnit.PIECE).forEach(itemStock::addItem);
-        if (pickedStock != null) stock.stream().filter(s -> s.id().equals(pickedStock.id())).findFirst()
-                .ifPresent(itemStock::setSelectedItem);
+        for (StockView stockView : stock) {
+            if (stockView.getUnit() == MeasurementUnit.PIECE) {
+                itemStock.addItem(stockView);
+            }
+        }
+        if (pickedStock != null) {
+            for (StockView stockView : stock) {
+                if (stockView.getId().equals(pickedStock.getId())) {
+                    itemStock.setSelectedItem(stockView);
+                    break;
+                }
+            }
+        }
         if (categories.isEmpty()) {
             forms.setSelectedIndex(2);
             report("Start by adding categories, for example the starter categories.", false);
@@ -212,7 +237,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
 
     private String selectedId() {
         int row = menuTable.getSelectedRow();
-        return row < 0 ? null : shown.get(menuTable.convertRowIndexToModel(row)).id();
+        return row < 0 ? null : shown.get(menuTable.convertRowIndexToModel(row)).getId();
     }
 
     private void editSelectedProduct() {
@@ -221,12 +246,12 @@ public class ProductManagementScreen extends BackOfficeScreen {
             report("Select a menu item in the table first.", true);
             return;
         }
-        JTextField nameField = new JTextField(product.name(), 18);
+        JTextField nameField = new JTextField(product.getName(), 18);
         JComboBox<CategoryView> catBox = new JComboBox<>();
         for (int i = 0; i < categoryRows.size(); i++) {
             CategoryView c = categoryRows.getElementAt(i);
             catBox.addItem(c);
-            if (c.name().equals(product.category())) catBox.setSelectedItem(c);
+            if (c.getName().equals(product.getCategory())) catBox.setSelectedItem(c);
         }
         JPanel panel = form("Name", nameField, "Category", catBox);
         if (JOptionPane.showConfirmDialog(this, panel, "Edit menu item",
@@ -237,7 +262,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
                 return;
             }
             save("Updated " + nameField.getText().strip() + ".",
-                    () -> office.updateProduct(session.get(), product.id(), nameField.getText(), chosen.id()));
+                    () -> office.updateProduct(session.get(), product.getId(), nameField.getText(), chosen.getId()));
         }
     }
 
@@ -248,7 +273,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
 
     void select(String productId) {
         for (int i = 0; i < shown.size(); i++) {
-            if (shown.get(i).id().equals(productId)) {
+            if (shown.get(i).getId().equals(productId)) {
                 int row = menuTable.convertRowIndexToView(i);
                 menuTable.setRowSelectionInterval(row, row);
                 return;
@@ -258,20 +283,27 @@ public class ProductManagementScreen extends BackOfficeScreen {
     }
 
     void selectName(String name) {
-        shown.stream().filter(p -> p.name().equals(name)).findFirst()
-                .ifPresentOrElse(p -> select(p.id()), () -> { throw new IllegalArgumentException(name); });
+        for (ProductView item : shown) {
+            if (item.getName().equals(name)) {
+                select(item.getId());
+                return;
+            }
+        }
+        throw new IllegalArgumentException(name);
     }
 
     private void fillSelection() {
         ProductView item = selected();
         priceSize.removeAllItems();
         if (item != null) {
-            if (item.sizes().isEmpty()) priceSize.addItem(new SizeView("Price", item.price()));
-            else item.sizes().forEach(priceSize::addItem);
-            newPrice.setText(item.price().toPlainString());
-            toggle.setText(item.available() ? "Hide from till" : "Show on till");
+            if (item.getSizes().isEmpty()) priceSize.addItem(new SizeView("Price", item.getPrice()));
+            else for (SizeView sizeView : item.getSizes()) {
+                priceSize.addItem(sizeView);
+            }
+            newPrice.setText(item.getPrice().toPlainString());
+            toggle.setText(item.isAvailable() ? "Hide from till" : "Show on till");
         }
-        priceSize.setVisible(item != null && item.sizes().size() > 1);
+        priceSize.setVisible(item != null && item.getSizes().size() > 1);
         for (JComponent control : List.of(newPrice, changePrice, toggle, remove)) control.setEnabled(item != null);
     }
 
@@ -279,22 +311,22 @@ public class ProductManagementScreen extends BackOfficeScreen {
         ProductView item = selected();
         if (item == null) return;
         SizeView size = (SizeView) priceSize.getSelectedItem();
-        String sizeName = item.sizes().size() > 1 && size != null ? size.name() : null;
-        save("New price saved for " + item.name() + (sizeName == null ? "" : " " + sizeName) + ".",
-                () -> office.setPrice(session.get(), item.id(), sizeName, decimal(newPrice, "New price")));
+        String sizeName = item.getSizes().size() > 1 && size != null ? size.getName() : null;
+        save("New price saved for " + item.getName() + (sizeName == null ? "" : " " + sizeName) + ".",
+                () -> office.setPrice(session.get(), item.getId(), sizeName, decimal(newPrice, "New price")));
     }
 
     private void toggle() {
         ProductView item = selected();
         if (item == null) return;
-        save(item.name() + (item.available() ? " is hidden from the till." : " is back on the till."),
-                () -> office.setAvailable(session.get(), item.id(), !item.available()));
+        save(item.getName() + (item.isAvailable() ? " is hidden from the till." : " is back on the till."),
+                () -> office.setAvailable(session.get(), item.getId(), !item.isAvailable()));
     }
 
     private void remove() {
         ProductView item = selected();
-        if (item == null || !confirm.test("Remove " + item.name() + " from the menu? Old receipts keep it.")) return;
-        save(item.name() + " was removed from the menu.", () -> office.removeProduct(session.get(), item.id()));
+        if (item == null || !confirm.ask("Remove " + item.getName() + " from the menu? Old receipts keep it.")) return;
+        save(item.getName() + " was removed from the menu.", () -> office.removeProduct(session.get(), item.getId()));
     }
 
     private void addCategory() {
@@ -308,7 +340,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
         StockView stock = (StockView) itemStock.getSelectedItem();
         String name = itemName.getText().strip();
         if (save("Added " + name + " to the menu.", () -> office.addItem(session.get(), itemName.getText(),
-                category == null ? null : category.id(), decimal(itemPrice, "Price"), stock == null ? null : stock.id()))) {
+                category == null ? null : category.getId(), decimal(itemPrice, "Price"), stock == null ? null : stock.getId()))) {
             itemName.setText("");
             itemPrice.setText("");
         }
@@ -330,7 +362,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
         while (recipe.getRowCount() <= row) recipe.addRow(new Object[]{"", "", null, ""});
         StockView ingredient = null;
         for (int i = 0; i < ingredientChoice.getItemCount(); i++)
-            if (ingredientChoice.getItemAt(i).name().equals(ingredientName)) ingredient = ingredientChoice.getItemAt(i);
+            if (ingredientChoice.getItemAt(i).getName().equals(ingredientName)) ingredient = ingredientChoice.getItemAt(i);
         recipe.setValueAt(size, row, 0);
         recipe.setValueAt(price, row, 1);
         recipe.setValueAt(ingredient, row, 2);
@@ -342,7 +374,7 @@ public class ProductManagementScreen extends BackOfficeScreen {
         CategoryView category = (CategoryView) drinkCategory.getSelectedItem();
         String name = drinkName.getText().strip();
         if (save("Added " + name + " to the menu.", () -> office.addDrink(session.get(), drinkName.getText(),
-                category == null ? null : category.id(), minutes(), sizes()))) {
+                category == null ? null : category.getId(), minutes(), sizes()))) {
             drinkName.setText("");
             recipe.setRowCount(0);
         }
@@ -366,17 +398,23 @@ public class ProductManagementScreen extends BackOfficeScreen {
             if (size.isEmpty()) throw new IllegalArgumentException("Row " + (row + 1) + ": enter the size name.");
             String key = size.toLowerCase(Locale.ROOT);
             BigDecimal price = number(recipe.getValueAt(row, 1), "Row " + (row + 1) + " price");
-            BigDecimal previous = prices.putIfAbsent(key, price);
-            if (previous != null && previous.compareTo(price) != 0)
+            if (!prices.containsKey(key)) {
+                names.put(key, size);
+                prices.put(key, price);
+                recipes.put(key, new ArrayList<>());
+            } else if (prices.get(key).compareTo(price) != 0) {
                 throw new IllegalArgumentException(size + ": every row of one size needs the same price.");
-            names.putIfAbsent(key, size);
-            if (!(recipe.getValueAt(row, 2) instanceof StockView ingredient))
+            }
+            if (!(recipe.getValueAt(row, 2) instanceof StockView))
                 throw new IllegalArgumentException("Row " + (row + 1) + ": choose an ingredient.");
-            recipes.computeIfAbsent(key, k -> new ArrayList<>()).add(new Ingredient(ingredient.id(),
+            StockView ingredient = (StockView) recipe.getValueAt(row, 2);
+            recipes.get(key).add(new Ingredient(ingredient.getId(),
                     number(recipe.getValueAt(row, 3), "Row " + (row + 1) + " amount")));
         }
         List<Size> sizes = new ArrayList<>();
-        names.forEach((key, size) -> sizes.add(new Size(size, prices.get(key), recipes.get(key))));
+        for (String key : names.keySet()) {
+            sizes.add(new Size(names.get(key), prices.get(key), recipes.get(key)));
+        }
         return sizes;
     }
 

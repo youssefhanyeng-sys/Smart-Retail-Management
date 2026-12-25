@@ -2,11 +2,9 @@ package inventory;
 
 import order.Order;
 import order.OrderItem;
-
 import product.MenuItem;
 import product.UnitProduct;
 import product.WeightedProduct;
-
 import transaction.sale.Sale;
 import transaction.sale.SaleItem;
 
@@ -20,11 +18,34 @@ public final class ReturnStockPlanner {
 
     // ================= RESTORATION ALLOCATION =================
 
-    public record Allocation(
-            int saleLineId,
-            String batchId,
-            BigDecimal quantity,
-            BigDecimal unitCost) {
+    public static class Allocation {
+        private final int saleLineId;
+        private final String batchId;
+        private final BigDecimal quantity;
+        private final BigDecimal unitCost;
+
+        public Allocation(int saleLineId, String batchId, BigDecimal quantity, BigDecimal unitCost) {
+            this.saleLineId = saleLineId;
+            this.batchId = batchId;
+            this.quantity = quantity;
+            this.unitCost = unitCost;
+        }
+
+        public int getSaleLineId() {
+            return saleLineId;
+        }
+
+        public String getBatchId() {
+            return batchId;
+        }
+
+        public BigDecimal getQuantity() {
+            return quantity;
+        }
+
+        public BigDecimal getUnitCost() {
+            return unitCost;
+        }
 
         public BigDecimal getTotalCost() {
 
@@ -83,27 +104,33 @@ public final class ReturnStockPlanner {
 
         // 2. Find the original sale line.
 
-        SaleItem saleItem = sale.getItems()
-                .stream()
-                .filter(item ->
-                        item.getSaleLineId() == saleLineId)
-                .findFirst()
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
+        SaleItem saleItem = null;
+        for (SaleItem item : sale.getItems()) {
+            if (item.getSaleLineId() == saleLineId) {
+                saleItem = item;
+                break;
+            }
+        }
+        if (saleItem == null) {
+            throw new IllegalArgumentException(
                                 "Original sale line not found"
-                        ));
+                        );
+        }
 
         // 3. Find the corresponding order line.
 
-        OrderItem orderItem = originalOrder.getItems()
-                .stream()
-                .filter(item ->
-                        item.getLineId() == saleLineId)
-                .findFirst()
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
+        OrderItem orderItem = null;
+        for (OrderItem item : originalOrder.getItems()) {
+            if (item.getLineId() == saleLineId) {
+                orderItem = item;
+                break;
+            }
+        }
+        if (orderItem == null) {
+            throw new IllegalArgumentException(
                                 "Original order line not found"
-                        ));
+                        );
+        }
 
         if (saleItem.getQuantity()
                 .compareTo(orderItem.getQuantity()) != 0) {
@@ -152,8 +179,8 @@ public final class ReturnStockPlanner {
         BigDecimal originalStockQuantity =
                 saleItem.getQuantity();
 
-        if (orderItem.getProduct()
-                instanceof WeightedProduct weighted) {
+        if (orderItem.getProduct() instanceof WeightedProduct) {
+            WeightedProduct weighted = (WeightedProduct) orderItem.getProduct();
 
             requiredQuantity =
                     weighted.toBaseQuantity(returnedQuantity);
@@ -232,21 +259,16 @@ public final class ReturnStockPlanner {
                 );
             }
 
-            consumed.merge(
-                    batchId,
-                    movement.getQuantityChange().abs(),
-                    BigDecimal::add
-            );
+            consumed.put(batchId,
+                    consumed.getOrDefault(batchId, BigDecimal.ZERO).add(movement.getQuantityChange().abs()));
         }
 
         // 7. Reconcile recorded consumption.
 
-        BigDecimal totalConsumed = consumed.values()
-                .stream()
-                .reduce(
-                        BigDecimal.ZERO,
-                        BigDecimal::add
-                );
+        BigDecimal totalConsumed = BigDecimal.ZERO;
+        for (BigDecimal quantity : consumed.values()) {
+            totalConsumed = totalConsumed.add(quantity);
+        }
 
         if (totalConsumed.compareTo(
                 originalStockQuantity) != 0) {

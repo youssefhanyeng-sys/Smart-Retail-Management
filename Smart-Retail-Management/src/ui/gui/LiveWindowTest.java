@@ -55,7 +55,7 @@ public final class LiveWindowTest {
                 check(button("Sign out").isVisible(), "Sign out hidden");
                 frame.showScreen("kitchen");
                 check(visible("POS"), "Cashier reached the kitchen board");
-                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                POSScreen till = find(frame, POSScreen.class).getFirst();
                 till.receiptViewer = printed::set;
                 till.openShift(SECRET.toCharArray(), new BigDecimal("100"));
                 till.addLine(new Cart.Line("10", "L", Map.of("shot", 1), 1, "No sugar"));
@@ -86,15 +86,15 @@ public final class LiveWindowTest {
             signOut();
             signIn("cashier", "POS");
             SwingUtilities.invokeAndWait(() -> {
-                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                POSScreen till = find(frame, POSScreen.class).getFirst();
                 check(till.readyOrders().size() == 1, "Ready order listed at the till");
                 find(card("POS"), JList.class).getFirst().setSelectedIndex(0);
                 click(card("POS"), "Mark handed over");
                 check(till.readyOrders().isEmpty(), "Order handed over");
                 frame.showScreen("returns");
                 check(visible("RETURNS"), "Cashier refund screen");
-                LiveRefundScreen refunds = find(frame, LiveRefundScreen.class).getFirst();
-                refunds.approver = quote -> new LiveRefundScreen.Approval("manager", SECRET.toCharArray(), false);
+                ReturnManagementScreen refunds = find(frame, ReturnManagementScreen.class).getFirst();
+                refunds.approver = quote -> new ReturnManagementScreen.Approval("manager", SECRET.toCharArray(), false);
                 refunds.openReceipt(printed.get().getReceiptNumber());
                 refunds.setRefundQuantity(1, 1);
                 refunds.setReason("Stale");

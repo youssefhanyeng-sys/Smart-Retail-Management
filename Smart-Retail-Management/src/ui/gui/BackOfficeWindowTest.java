@@ -139,7 +139,7 @@ public final class BackOfficeWindowTest {
             signIn("lina", CASHIER_SECRET, "POS");
             SwingUtilities.invokeAndWait(() -> {
                 check(!button("Staff").isVisible() && !button("Menu setup").isVisible(), "Cashier sees back office");
-                LivePOSScreen till = screen(LivePOSScreen.class);
+                POSScreen till = screen(POSScreen.class);
                 till.receiptViewer = receipt -> { };
                 till.openShift(CASHIER_SECRET.toCharArray(), BigDecimal.ZERO);
                 String latte = productId(folder, "Latte");
@@ -216,7 +216,7 @@ public final class BackOfficeWindowTest {
     private static <T> void pick(JComboBox<T> box, String text) {
         for (int i = 0; i < box.getItemCount(); i++) {
             T item = box.getItemAt(i);
-            String label = item instanceof store.BackOffice.SizeView size ? size.name() : String.valueOf(item);
+            String label = item instanceof store.BackOffice.SizeView size ? size.getName() : String.valueOf(item);
             if (label.equals(text)) {
                 box.setSelectedIndex(i);
                 return;

@@ -2,24 +2,23 @@ package ui.gui;
 
 import authentication_and_security.StaffAdministration.Role;
 import business_errors.BusinessException;
-import store.BackOffice;
 import store.BackOffice.StaffMember;
+import store.BackOffice;
 import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 
 import static authentication_and_security.Permission.MANAGE_BUSINESS;
 
 /** Staff accounts: add people, reset a forgotten password, edit contact details and deactivate. */
 public class EmployeeManagementScreen extends BackOfficeScreen {
     private final BackOffice office;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     private final DefaultTableModel rows = readOnly("Name", "Role", "Username", "Phone", "Email", "Status");
     final JTable staffTable = table(rows);
     private final List<StaffMember> shown = new ArrayList<>();
@@ -31,12 +30,12 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
     final JTextField username = new JTextField(16);
     final JPasswordField password = new JPasswordField(16);
     final JPasswordField repeat = new JPasswordField(16);
-    final JButton add = button("Add staff member", this::addStaff);
-    final JButton saveContact = button("Save contact details", this::saveContact);
-    final JButton resetPassword = button("Set new password", this::resetPassword);
-    final JButton deactivate = button("Deactivate", this::deactivate);
+    final JButton add = button("Add staff member", () -> addStaff());
+    final JButton saveContact = button("Save contact details", () -> saveContact());
+    final JButton resetPassword = button("Set new password", () -> resetPassword());
+    final JButton deactivate = button("Deactivate", () -> deactivate());
 
-    EmployeeManagementScreen(BackOffice office, Supplier<StaffSession> session) {
+    EmployeeManagementScreen(BackOffice office, SessionSource session) {
         this.office = office;
         this.session = session;
         role.setRenderer((list, value, index, selected, focus) -> new DefaultListCellRenderer()
@@ -62,7 +61,7 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
         JPanel buttons = new JPanel(new GridLayout(0, 1, 0, 6));
         buttons.setOpaque(false);
         buttons.add(add);
-        buttons.add(button("Clear form", this::clearForm));
+        buttons.add(button("Clear form", () -> clearForm()));
         buttons.add(note("Select someone in the list to edit them. Managers add cashiers and "
                 + "baristas; the owner adds anyone.", 240));
         editor.add(buttons, BorderLayout.SOUTH);
@@ -78,14 +77,16 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
         Role picked = (Role) role.getSelectedItem();
         role.removeAllItems();
         List<Role> roles = current.allows(MANAGE_BUSINESS) ? List.of(Role.values()) : List.of(Role.CASHIER, Role.BARISTA);
-        roles.forEach(role::addItem);
+        for (Role choice : roles) {
+            role.addItem(choice);
+        }
         role.setSelectedItem(picked != null && roles.contains(picked) ? picked : Role.CASHIER);
         shown.clear();
         shown.addAll(office.staff(current));
         rows.setRowCount(0);
         for (StaffMember member : shown) {
-            rows.addRow(new Object[]{member.fullName(), member.role().label(), member.username(), member.phone(),
-                    member.email(), member.active() ? "Active" : "Inactive"});
+            rows.addRow(new Object[]{member.getFullName(), member.getRole().label(), member.getUsername(), member.getPhone(),
+                    member.getEmail(), member.isActive() ? "Active" : "Inactive"});
         }
         updateButtons();
     }
@@ -97,7 +98,7 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
 
     void select(String username) {
         for (int i = 0; i < shown.size(); i++) {
-            if (shown.get(i).username().equals(username)) {
+            if (shown.get(i).getUsername().equals(username)) {
                 int row = staffTable.convertRowIndexToView(i);
                 staffTable.setRowSelectionInterval(row, row);
                 return;
@@ -109,21 +110,21 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
     private void fillSelection() {
         StaffMember member = selected();
         if (member != null) {
-            fullName.setText(member.fullName());
-            phone.setText(member.phone());
-            email.setText(member.email());
-            username.setText(member.username());
-            role.setSelectedItem(member.role());
+            fullName.setText(member.getFullName());
+            phone.setText(member.getPhone());
+            email.setText(member.getEmail());
+            username.setText(member.getUsername());
+            role.setSelectedItem(member.getRole());
         }
         updateButtons();
     }
 
     private void updateButtons() {
         StaffMember member = selected();
-        boolean editable = member != null && member.active();
+        boolean editable = member != null && member.isActive();
         saveContact.setEnabled(editable);
         resetPassword.setEnabled(editable);
-        deactivate.setEnabled(editable && !member.id().equals(session.get().getEmployeeId()));
+        deactivate.setEnabled(editable && !member.getId().equals(session.get().getEmployeeId()));
         add.setEnabled(member == null);
     }
 
@@ -174,7 +175,7 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
         if (member == null) return;
         save("Contact details saved for " + fullName.getText().strip() + ".", () -> {
             try {
-                office.updateContact(session.get(), member.id(), fullName.getText(), phone.getText(), email.getText());
+                office.updateContact(session.get(), member.getId(), fullName.getText(), phone.getText(), email.getText());
             } catch (BusinessException invalid) {
                 throw invalid.getBusinessCode() == BusinessException.BusinessCode.INVALID_INPUT
                         ? new IllegalArgumentException("Check the full name, phone and email (name@example.com).")
@@ -186,14 +187,14 @@ public class EmployeeManagementScreen extends BackOfficeScreen {
     private void resetPassword() {
         StaffMember member = selected();
         if (member == null) return;
-        save("New password saved for " + member.fullName() + ".",
-                () -> office.resetPassword(session.get(), member.id(), newPassword()));
+        save("New password saved for " + member.getFullName() + ".",
+                () -> office.resetPassword(session.get(), member.getId(), newPassword()));
     }
 
     private void deactivate() {
         StaffMember member = selected();
-        if (member == null || !confirm.test("Deactivate " + member.fullName() + "? They can no longer sign in."))
+        if (member == null || !confirm.ask("Deactivate " + member.getFullName() + "? They can no longer sign in."))
             return;
-        save(member.fullName() + " is deactivated.", () -> office.deactivate(session.get(), member.id()));
+        save(member.getFullName() + " is deactivated.", () -> office.deactivate(session.get(), member.getId()));
     }
 }

@@ -3,6 +3,7 @@ package customer_loyalty;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 
@@ -15,7 +16,12 @@ public final class SmsVerification {
 
     public synchronized void sendCode(String phone) {
         Instant now = Instant.now();
-        codes.values().removeIf(code -> !now.isBefore(code.expiresAt()));
+        Iterator<VerificationCode> old = codes.values().iterator();
+        while (old.hasNext()) {
+            if (!now.isBefore(old.next().getExpiresAt())) {
+                old.remove();
+            }
+        }
 
         String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
 
@@ -33,12 +39,12 @@ public final class SmsVerification {
             return false;
         }
 
-        if (!Instant.now().isBefore(saved.expiresAt())) {
+        if (!Instant.now().isBefore(saved.getExpiresAt())) {
             codes.remove(phone);
             return false;
         }
 
-        if (!saved.value().equals(enteredCode.strip())) {
+        if (!saved.getValue().equals(enteredCode.strip())) {
             return false;
         }
 
@@ -46,6 +52,21 @@ public final class SmsVerification {
         return true;
     }
 
-    private record VerificationCode(String value, Instant expiresAt) {
+    private static class VerificationCode {
+        private final String value;
+        private final Instant expiresAt;
+
+        private VerificationCode(String value, Instant expiresAt) {
+            this.value = value;
+            this.expiresAt = expiresAt;
+        }
+
+        public String getValue() {
+            return value;
+        }
+
+        public Instant getExpiresAt() {
+            return expiresAt;
+        }
     }
 }

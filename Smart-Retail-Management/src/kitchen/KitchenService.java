@@ -6,10 +6,14 @@ import order.Order;
 import order.OrderItem;
 import order.OrderStatus;
 import order.OrderType;
+import order.SelectedOption;
+import product.DrinkVariant;
 import util.IdGenerator;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +21,6 @@ import java.util.Objects;
 
 /** One queue per in-memory state. Only this service should advance queued orders. */
 public final class KitchenService {
-    @FunctionalInterface
     public interface StaffAccess {
         // Resolve the current active employee and permission. Return zero for denial.
         int authorizedId(Employee actor, Permission permission);
@@ -64,49 +67,147 @@ public final class KitchenService {
     }
 
     public synchronized List<KitchenTicket> getPendingTickets() {
-        return tickets.values().stream()
-                .filter(ticket -> ticket.getStatus() != OrderStatus.COMPLETED)
-                .map(KitchenTicket::new).toList();
+        List<KitchenTicket> result = new ArrayList<>();
+        for (KitchenTicket ticket : tickets.values()) {
+            if (ticket.getStatus() != OrderStatus.COMPLETED) {
+                result.add(new KitchenTicket(ticket));
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 
     // The board never receives a mutable order, customer account or payment details.
-    public record PreparationLine(BigDecimal quantity, String product, String size,
-                                  List<String> options, String instructions) {
-        public PreparationLine { options = List.copyOf(options); }
+    public static class PreparationLine {
+        private final BigDecimal quantity;
+        private final String product;
+        private final String size;
+        private final List<String> options;
+        private final String instructions;
 
-        private static PreparationLine from(OrderItem line) {
-            var variant = line.getSelectedVariant();
-            var options = line.getOptions().stream()
-                    .map(option -> option.getQuantity() + " × " + option.getOption().getName()).toList();
+        public PreparationLine(BigDecimal quantity, String product, String size, List<String> options,
+                String instructions) {
+            this.quantity = quantity;
+            this.product = product;
+            this.size = size;
+            this.options = List.copyOf(options);
+            this.instructions = instructions;
+        }
+
+        public BigDecimal getQuantity() {
+            return quantity;
+        }
+
+        public String getProduct() {
+            return product;
+        }
+
+        public String getSize() {
+            return size;
+        }
+
+        public List<String> getOptions() {
+            return options;
+        }
+
+        public String getInstructions() {
+            return instructions;
+        }
+
+        public static PreparationLine from(OrderItem line) {
+            DrinkVariant variant = line.getSelectedVariant();
+            List<String> options = new ArrayList<>();
+            for (SelectedOption option : line.getOptions()) {
+                options.add(option.getQuantity() + " × " + option.getOption().getName());
+            }
             return new PreparationLine(line.getQuantity(), line.getProduct().getName(),
                     variant == null ? "" : variant.getSizeName(), options, line.getSpecialInstructions());
         }
     }
 
-    public record PreparationTicket(int ticketId, int orderNumber, String pickupName, int tableNumber,
-                                    OrderStatus status, LocalDateTime queuedAt, String notes,
-                                    List<PreparationLine> lines) {
-        public PreparationTicket { lines = List.copyOf(lines); }
+    public static class PreparationTicket {
+        private final int ticketId;
+        private final int orderNumber;
+        private final String pickupName;
+        private final int tableNumber;
+        private final OrderStatus status;
+        private final LocalDateTime queuedAt;
+        private final String notes;
+        private final List<PreparationLine> lines;
+
+        public PreparationTicket(int ticketId, int orderNumber, String pickupName, int tableNumber,
+                OrderStatus status, LocalDateTime queuedAt, String notes,
+                List<PreparationLine> lines) {
+            this.ticketId = ticketId;
+            this.orderNumber = orderNumber;
+            this.pickupName = pickupName;
+            this.tableNumber = tableNumber;
+            this.status = status;
+            this.queuedAt = queuedAt;
+            this.notes = notes;
+            this.lines = List.copyOf(lines);
+        }
+
+        public int getTicketId() {
+            return ticketId;
+        }
+
+        public int getOrderNumber() {
+            return orderNumber;
+        }
+
+        public String getPickupName() {
+            return pickupName;
+        }
+
+        public int getTableNumber() {
+            return tableNumber;
+        }
+
+        public OrderStatus getStatus() {
+            return status;
+        }
+
+        public LocalDateTime getQueuedAt() {
+            return queuedAt;
+        }
+
+        public String getNotes() {
+            return notes;
+        }
+
+        public List<PreparationLine> getLines() {
+            return lines;
+        }
     }
 
     public synchronized List<PreparationTicket> getPreparationBoard(Employee actor) {
         requireBarista(actor);
-        return tickets.values().stream()
-                .filter(ticket -> ticket.getStatus() != OrderStatus.COMPLETED)
-                .map(ticket -> {
-                    checkStatus(ticket);
-                    Order order = orders.get(ticket.getOrderId());
-                    return new PreparationTicket(ticket.getTicketId(), ticket.getOrderNumber(),
-                            ticket.getPickupName(), ticket.getTableNumber(), ticket.getStatus(),
-                            ticket.getQueuedAt(), order.getCustomerNotes(),
-                            order.getItems().stream().map(PreparationLine::from).toList());
-                }).toList();
+        List<PreparationTicket> board = new ArrayList<>();
+        for (KitchenTicket ticket : tickets.values()) {
+            if (ticket.getStatus() == OrderStatus.COMPLETED) {
+                continue;
+            }
+            checkStatus(ticket);
+            Order order = orders.get(ticket.getOrderId());
+            List<PreparationLine> lines = new ArrayList<>();
+            for (OrderItem item : order.getItems()) {
+                lines.add(PreparationLine.from(item));
+            }
+            board.add(new PreparationTicket(ticket.getTicketId(), ticket.getOrderNumber(),
+                    ticket.getPickupName(), ticket.getTableNumber(), ticket.getStatus(),
+                    ticket.getQueuedAt(), order.getCustomerNotes(), lines));
+        }
+        return Collections.unmodifiableList(board);
     }
 
     public synchronized List<KitchenTicket> getPreparationHistory() {
-        return tickets.values().stream()
-                .filter(ticket -> ticket.getStatus() == OrderStatus.COMPLETED)
-                .map(KitchenTicket::new).toList();
+        List<KitchenTicket> result = new ArrayList<>();
+        for (KitchenTicket ticket : tickets.values()) {
+            if (ticket.getStatus() == OrderStatus.COMPLETED) {
+                result.add(new KitchenTicket(ticket));
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 
     private int requireBarista(Employee actor) {

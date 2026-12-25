@@ -10,6 +10,7 @@ import product.RecipeItem;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,12 +75,13 @@ public class OrderItem {
         setQuantity(quantity);
         options = new ArrayList<>(selections);
         if (variantId != null) {
-            if (!(product instanceof MenuItem menu) || menu.findVariant(variantId) == null) {
+            if (!(product instanceof MenuItem) || ((MenuItem) product).findVariant(variantId) == null) {
                 throw new IllegalArgumentException("Unknown variant");
             }
+            MenuItem menu = (MenuItem) product;
             selectedVariant = menu.findVariant(variantId);
         }
-        var seen = new java.util.HashSet<String>();
+        HashSet<String> seen = new java.util.HashSet<String>();
         for (SelectedOption selection : options) {
             findOptionGroup(selection.getOption());
             if (!seen.add(selection.getOption().getOptionId())) throw new IllegalArgumentException("Duplicate option");
@@ -111,9 +113,10 @@ public class OrderItem {
         priceSnapshot = source.priceSnapshot;
         options = new ArrayList<>();
         if (source.selectedVariant == null && source.options.isEmpty()) return;
-        if (!(product instanceof MenuItem menu)) {
+        if (!(product instanceof MenuItem)) {
             throw new IllegalStateException("Missing menu for line " + lineId);
         }
+        MenuItem menu = (MenuItem) product;
         if (source.selectedVariant != null) {
             String id = source.selectedVariant.getVariantId();
             selectedVariant = menu.findVariant(id);
@@ -122,11 +125,14 @@ public class OrderItem {
         for (SelectedOption selected : source.options) {
             String groupId = source.findOptionGroup(selected.getOption()).getGroupId();
             String optionId = selected.getOption().getOptionId();
-            DrinkOption copy = menu.getOptionGroups().stream()
-                    .filter(group -> group.getGroupId().equals(groupId))
-                    .flatMap(group -> group.getOptions().stream())
-                    .filter(option -> option.getOptionId().equals(optionId))
-                    .findFirst().orElseThrow(() -> new IllegalStateException("Missing option " + optionId));
+            DrinkOption copy = null;
+            for (OptionGroup group : menu.getOptionGroups()) {
+                if (!group.getGroupId().equals(groupId)) continue;
+                for (DrinkOption option : group.getOptions()) {
+                    if (copy == null && option.getOptionId().equals(optionId)) copy = option;
+                }
+            }
+            if (copy == null) throw new IllegalStateException("Missing option " + optionId);
             options.add(new SelectedOption(selected, copy));
         }
     }
@@ -143,10 +149,11 @@ public class OrderItem {
 
     public void selectVariant(DrinkVariant variant) {
 
-        if (!(product instanceof MenuItem menuItem)) {
+        if (!(product instanceof MenuItem)) {
             throw new IllegalArgumentException(
                     "Only menu items support drink variants");
         }
+        MenuItem menuItem = (MenuItem) product;
 
         if (variant == null || !variant.isAvailable()) {
             throw new IllegalArgumentException(
@@ -219,10 +226,13 @@ public class OrderItem {
                     "Invalid option ID");
         }
 
-        boolean removed = options.removeIf(
-                selection -> selection.getOption()
-                        .getOptionId().equals(optionId)
-        );
+        boolean removed = false;
+        for (int i = options.size() - 1; i >= 0; i--) {
+            if (options.get(i).getOption().getOptionId().equals(optionId)) {
+                options.remove(i);
+                removed = true;
+            }
+        }
 
         if (!removed) {
             throw new IllegalArgumentException(
@@ -234,10 +244,11 @@ public class OrderItem {
 
     private OptionGroup findOptionGroup(DrinkOption option) {
 
-        if (!(product instanceof MenuItem menuItem)) {
+        if (!(product instanceof MenuItem)) {
             throw new IllegalArgumentException(
                     "Product does not support options");
         }
+        MenuItem menuItem = (MenuItem) product;
 
         OptionGroup matchedGroup = null;
 
@@ -310,7 +321,8 @@ public class OrderItem {
 
         StockDemand demand = new StockDemand();
 
-        if (product instanceof MenuItem menuItem) {
+        if (product instanceof MenuItem) {
+            MenuItem menuItem = (MenuItem) product;
 
             if (selectedVariant == null) {
                 throw new IllegalStateException(

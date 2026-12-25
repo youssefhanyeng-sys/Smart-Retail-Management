@@ -1,17 +1,15 @@
 package ui.gui;
 
 import store.Accounts;
-import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * Every employee's recent cash shifts, for owners and managers: when each opened and closed,
@@ -20,12 +18,12 @@ import java.util.function.Supplier;
 public class ShiftManagementScreen extends BackOfficeScreen {
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd MMM HH:mm", Locale.ENGLISH);
     private final Accounts accounts;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     final DefaultTableModel rows = readOnly("Employee", "Opened", "Closed", "Float", "Expected", "Counted", "Difference");
     final JTable shiftTable = table(rows);
     final JLabel summary = new JLabel(" ");
 
-    ShiftManagementScreen(Accounts accounts, Supplier<StaffSession> session) {
+    ShiftManagementScreen(Accounts accounts, SessionSource session) {
         this.accounts = accounts;
         this.session = session;
         JPanel list = section("Shifts");
@@ -53,15 +51,15 @@ public class ShiftManagementScreen extends BackOfficeScreen {
         BigDecimal net = BigDecimal.ZERO;
         int open = 0, shortShifts = 0;
         for (Accounts.ShiftView shift : shifts) {
-            rows.addRow(new Object[]{shift.employeeName(), WHEN.format(shift.opened()),
-                    shift.open() ? "Still open" : WHEN.format(shift.closed()), Money.money(shift.openingCash()),
-                    Money.money(shift.expectedCash()),
-                    shift.countedCash() == null ? "" : Money.money(shift.countedCash()),
-                    shift.difference() == null ? "" : Money.money(shift.difference())});
+            rows.addRow(new Object[]{shift.getEmployeeName(), WHEN.format(shift.getOpened()),
+                    shift.open() ? "Still open" : WHEN.format(shift.getClosed()), Money.money(shift.getOpeningCash()),
+                    Money.money(shift.getExpectedCash()),
+                    shift.getCountedCash() == null ? "" : Money.money(shift.getCountedCash()),
+                    shift.getDifference() == null ? "" : Money.money(shift.getDifference())});
             if (shift.open()) open++;
-            if (shift.difference() != null) {
-                net = net.add(shift.difference());
-                if (shift.difference().signum() < 0) shortShifts++;
+            if (shift.getDifference() != null) {
+                net = net.add(shift.getDifference());
+                if (shift.getDifference().signum() < 0) shortShifts++;
             }
         }
         String currency = accounts.currency();

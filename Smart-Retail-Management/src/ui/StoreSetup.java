@@ -2,18 +2,22 @@ package ui;
 
 import Setup.CoffeeShop;
 import Setup.StoreSettings;
+import persistence.AppState;
 import persistence.StateCoordinator;
+import product.Category;
+import product.DrinkVariant;
+import product.MenuItem;
+import product.Product;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalTime;
-import java.util.Currency;
-import java.util.Locale;
 import java.util.ArrayList;
+import java.util.Currency;
+import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.List;
-import product.MenuItem;
 
 /** Both interfaces accept percentages. The domain stores fractions. */
 public final class StoreSetup {
@@ -35,23 +39,30 @@ public final class StoreSetup {
     }
 
     public StoreSettings currentSettings() {
-        var shop = state.getCurrentState().getCoffeeShop();
+        CoffeeShop shop = state.getCurrentState().getCoffeeShop();
         return shop == null ? null : shop.getSettings();
     }
 
     /** Expose menu descriptions only. Stock and staff records stay private. */
     public List<String> menu(String keyword) {
-        var snapshot = state.getCurrentState();
+        AppState snapshot = state.getCurrentState();
         String currency = snapshot.getCoffeeShop().getSettings().getCurrency();
-        var categories = snapshot.getCategories();
+        List<Category> categories = snapshot.getCategories();
         List<String> rows = new ArrayList<>();
-        for (var product : snapshot.getProducts()) {
+        for (Product product : snapshot.getProducts()) {
             if (!product.isSellable() || !product.getName().toLowerCase(Locale.ROOT)
                     .contains(keyword.strip().toLowerCase(Locale.ROOT))) continue;
-            if (categories.stream().noneMatch(c -> c.isActive()
-                    && c.getCategoryId().equals(product.getCategoryId()))) continue;
-            if (product instanceof MenuItem drink) {
-                for (var size : drink.getAvailableVariants()) {
+            boolean found = false;
+            for (Category category : categories) {
+                if (category.isActive()
+                    && category.getCategoryId().equals(product.getCategoryId())) {
+                    found = true;
+                }
+            }
+            if (!found) continue;
+            if (product instanceof MenuItem) {
+                MenuItem drink = (MenuItem) product;
+                for (DrinkVariant size : drink.getAvailableVariants()) {
                     rows.add(product.getName() + " | " + size.getSizeName() + " | " + size.getPrice() + " " + currency);
                 }
             } else {
@@ -148,9 +159,41 @@ public final class StoreSetup {
     }
 
     /** The shop's name and contact details for receipts; all four, or none at setup. */
-    public record Details(String name, String address, String phone, String email) {
+    public static class Details {
+        private final String name;
+        private final String address;
+        private final String phone;
+        private final String email;
+
+        public Details(String name, String address, String phone, String email) {
+            this.name = name;
+            this.address = address;
+            this.phone = phone;
+            this.email = email;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public String getAddress() {
+            return address;
+        }
+
+        public String getPhone() {
+            return phone;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+
+        private static boolean isBlank(String value) {
+            return value == null || value.isBlank();
+        }
+
         public boolean blank() {
-            return java.util.stream.Stream.of(name, address, phone, email).allMatch(v -> v == null || v.isBlank());
+            return isBlank(name) && isBlank(address) && isBlank(phone) && isBlank(email);
         }
     }
 
@@ -158,7 +201,7 @@ public final class StoreSetup {
     public static CoffeeShop named(StoreSettings settings, Details details) {
         if (details == null || details.blank()) return null;
         try {
-            return new CoffeeShop("1", details.name(), details.address(), details.phone(), details.email(),
+            return new CoffeeShop("1", details.getName(), details.getAddress(), details.getPhone(), details.getEmail(),
                     "", settings);
         } catch (business_errors.BusinessException invalid) {
             throw new IllegalArgumentException("Fill in the shop name, address, phone and email "
@@ -173,7 +216,8 @@ public final class StoreSetup {
     public synchronized void save(StoreSettings settings, Details details) throws IOException {
         if (!firstRun) throw new IllegalStateException("Setup is closed for existing stores");
         CoffeeShop prepared = named(settings, details);
-        state.update(candidate -> {
+        synchronized (state) {
+            AppState candidate = state.startChange();
             if (candidate.getVersion() != 0 || candidate.getCoffeeShop() != null) {
                 throw new IllegalStateException("Store is already configured");
             }
@@ -187,8 +231,8 @@ public final class StoreSetup {
                     candidate.nextId(util.IdGenerator.Category.DISCOUNT_POLICY), "Loyalty points",
                     discount.DiscountType.LOYALTY_REWARD, store.BackOffice.DEFAULT_POINT_VALUE, BigDecimal.ZERO,
                     today, today.plusYears(10), false, settings.isLoyaltyEnabled()));
-            return null;
-        });
+            state.saveChange(candidate);
+        }
         firstRun = false;
     }
 }

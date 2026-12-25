@@ -34,9 +34,13 @@ public class Recipe {
         if (item == null) {
             throw new IllegalArgumentException("Ingredient is required");
         }
-        ingredients.merge(item.getStockId(), item,
-                (old, added) -> new RecipeItem(old.getStockId(),
-                        old.getRequiredQuantity().add(added.getRequiredQuantity())));
+        RecipeItem old = ingredients.get(item.getStockId());
+        if (old == null) {
+            ingredients.put(item.getStockId(), item);
+        } else {
+            ingredients.put(item.getStockId(), new RecipeItem(old.getStockId(),
+                    old.getRequiredQuantity().add(item.getRequiredQuantity())));
+        }
     }
 
     /** Removes the ingredient from this (future) recipe version. */
@@ -66,7 +70,9 @@ public class Recipe {
     /** Deep copy, so callers cannot change the recipe stored in a variant. */
     public Recipe copy() {
         Recipe c = new Recipe(recipeId, name);
-        ingredients.values().forEach(c::addIngredient);
+        for (RecipeItem recipeItem : ingredients.values()) {
+            c.addIngredient(recipeItem);
+        }
         return c;
     }
 }
