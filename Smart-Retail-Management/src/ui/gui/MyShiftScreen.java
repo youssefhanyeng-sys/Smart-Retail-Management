@@ -2,10 +2,7 @@ package ui.gui;
 
 import store.Accounts;
 import store.LiveStore;
-import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,18 +11,19 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 
 /**
  * The signed-in person's cash shift: open it with the float in the drawer, watch the cash
  * the drawer should hold, and close it with the counted cash to see any difference.
  * Opening and closing both ask for the person's own password.
  */
-final class LiveShiftScreen extends JPanel {
+final class MyShiftScreen extends JPanel {
     private static final Color GREEN = new Color(24, 55, 49);
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE dd MMM, HH:mm", Locale.ENGLISH);
     private final LiveStore store;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     private final ScreenController controller;
     private final JLabel state = new JLabel(" ");
     private final JLabel opened = new JLabel(" ");
@@ -39,7 +37,7 @@ final class LiveShiftScreen extends JPanel {
     final JLabel status = new JLabel(" ");
     private Accounts.ShiftView shift;
 
-    LiveShiftScreen(LiveStore store, Supplier<StaffSession> session, ScreenController controller) {
+    MyShiftScreen(LiveStore store, SessionSource session, ScreenController controller) {
         super(new BorderLayout(16, 0));
         this.store = store;
         this.session = session;
@@ -78,7 +76,7 @@ final class LiveShiftScreen extends JPanel {
         form.add(password, at);
         action.setBackground(GREEN);
         action.setForeground(Color.WHITE);
-        action.addActionListener(e -> runAction(this::submit));
+        action.addActionListener(e -> runAction(() -> submit()));
         password.addActionListener(e -> action.doClick());
         form.add(action, at);
         status.putClientProperty("html.disable", true);
@@ -96,7 +94,7 @@ final class LiveShiftScreen extends JPanel {
             shift = store.accounts().currentShift(session.get());
         } catch (RuntimeException failure) {
             shift = null;
-            controller.showError(LivePOSScreen.message(failure));
+            controller.showError(POSScreen.message(failure));
         }
         String currency = store.accounts().currency();
         if (shift == null) {
@@ -109,11 +107,11 @@ final class LiveShiftScreen extends JPanel {
             if (cash.getText().isBlank()) cash.setText("0.00");
         } else {
             state.setText("Shift open");
-            Duration length = Duration.between(shift.opened(), LocalDateTime.now());
-            opened.setText("Since " + WHEN.format(shift.opened()) + "   (" + length.toHours() + " h "
+            Duration length = Duration.between(shift.getOpened(), LocalDateTime.now());
+            opened.setText("Since " + WHEN.format(shift.getOpened()) + "   (" + length.toHours() + " h "
                     + length.toMinutesPart() + " min)");
-            openingCash.setText("Opening float   " + Money.money(shift.openingCash()) + " " + currency);
-            expectedCash.setText("The drawer should hold   " + Money.money(shift.expectedCash()) + " " + currency);
+            openingCash.setText("Opening float   " + Money.money(shift.getOpeningCash()) + " " + currency);
+            expectedCash.setText("The drawer should hold   " + Money.money(shift.getExpectedCash()) + " " + currency);
             cashLabel.setText("Cash counted in the drawer");
             action.setText("Close shift");
             cash.setText("");
@@ -154,11 +152,11 @@ final class LiveShiftScreen extends JPanel {
             throw new UncheckedIOException(failure);
         }
         String currency = store.accounts().currency();
-        int sign = closed.difference().signum();
-        lastResult.setText("Last shift: expected " + Money.money(closed.expectedCash()) + ", counted "
-                + Money.money(closed.countedCash()) + " " + currency + "   |   "
+        int sign = closed.getDifference().signum();
+        lastResult.setText("Last shift: expected " + Money.money(closed.getExpectedCash()) + ", counted "
+                + Money.money(closed.getCountedCash()) + " " + currency + "   |   "
                 + (sign == 0 ? "the drawer balances"
-                : (sign > 0 ? "over by " : "short by ") + Money.money(closed.difference().abs()) + " " + currency));
+                : (sign > 0 ? "over by " : "short by ") + Money.money(closed.getDifference().abs()) + " " + currency));
         status.setText("Shift closed.");
         refresh();
         return closed;
@@ -177,7 +175,7 @@ final class LiveShiftScreen extends JPanel {
         try {
             work.run();
         } catch (RuntimeException failure) {
-            status.setText(LivePOSScreen.message(failure));
+            status.setText(POSScreen.message(failure));
         }
     }
 }

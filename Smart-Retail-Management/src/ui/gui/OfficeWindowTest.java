@@ -47,7 +47,7 @@ public final class OfficeWindowTest {
             signIn("manager");
             SwingUtilities.invokeAndWait(() -> {
                 check(card("TODAY").isVisible(), "Manager lands on Today");
-                TodayScreen today = find(frame, TodayScreen.class).getFirst();
+                OwnerDashboard today = find(frame, OwnerDashboard.class).getFirst();
                 check(today.salesText().startsWith("0.00"), "No sales yet today: " + today.salesText());
                 check(today.shiftText().equals("Not open"), "Manager has no shift");
                 check(!today.alerts.isEmpty(), "Stock alerts shown");
@@ -103,7 +103,7 @@ public final class OfficeWindowTest {
                 click(frame, "Sign out");
             });
             var owner = store.login("owner", pw.clone());
-            check(store.catalog(owner).pointValue().compareTo(new BigDecimal("0.75")) == 0, "Till uses the new value");
+            check(store.catalog(owner).getPointValue().compareTo(new BigDecimal("0.75")) == 0, "Till uses the new value");
             signIn("cashier");
             SwingUtilities.invokeAndWait(() -> {
                 check(card("POS").isVisible(), "Cashier still lands on the till");

@@ -1,14 +1,13 @@
 package ui.gui;
 
-import authentication_and_security.Permission;
 import authentication_and_security.AuthenticationService;
+import authentication_and_security.Permission;
 import business_errors.BusinessException;
 
-import javax.swing.SwingUtilities;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.function.Consumer;
+import javax.swing.SwingUtilities;
 
 import static authentication_and_security.Permission.*;
 
@@ -52,7 +51,7 @@ public final class ScreenController {
 
     private final EnumMap<Screen, Runnable> screens = new EnumMap<>(Screen.class);
     private final Session session;
-    private final Consumer<String> errors;
+    private final MessageListener errors;
     private boolean firstRun;
     private boolean configured;
     private boolean closed;
@@ -60,7 +59,7 @@ public final class ScreenController {
     private boolean signingIn;
     private long navigationVersion;
 
-    public static ScreenController staff(AuthenticationService auth, Consumer<String> errors) {
+    public static ScreenController staff(AuthenticationService auth, MessageListener errors) {
         Objects.requireNonNull(auth);
         return new ScreenController(false, true, new Session() {
             public boolean signedIn() {
@@ -84,7 +83,7 @@ public final class ScreenController {
         display(Screen.HOME);
     }
 
-    public ScreenController(boolean firstRun, boolean configured, Session session, Consumer<String> errors) {
+    public ScreenController(boolean firstRun, boolean configured, Session session, MessageListener errors) {
         if (firstRun && configured) throw new IllegalArgumentException("Inconsistent startup state");
         this.firstRun = firstRun;
         this.configured = configured;
@@ -108,12 +107,17 @@ public final class ScreenController {
         if (firstRun) return screen == Screen.SETUP && !session.signedIn();
         if (screen == Screen.HOME) return true;
         if (!configured) return false;
-        return switch (screen) {
-            case SETUP -> false;
-            case LOGIN -> signingIn || !session.signedIn();
-            case MENU, TABLES -> true;
-            default -> screen.permission != null && allows(screen.permission);
-        };
+        switch (screen) {
+            case SETUP:
+                return false;
+            case LOGIN:
+                return signingIn || !session.signedIn();
+            case MENU:
+            case TABLES:
+                return true;
+            default:
+                return screen.permission != null && allows(screen.permission);
+        }
     }
 
     boolean allows(Permission permission) {
@@ -188,7 +192,7 @@ public final class ScreenController {
     /** Pass user-facing guidance only, never exception details or credentials. */
     public void showError(String message) {
         onEdt(() -> {
-            if (!closed) errors.accept(message == null || message.isBlank()
+            if (!closed) errors.showMessage(message == null || message.isBlank()
                     ? "Unable to complete that action. Please retry." : message);
         });
     }

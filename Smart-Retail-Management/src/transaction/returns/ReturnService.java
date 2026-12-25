@@ -105,11 +105,16 @@ public class ReturnService {
                     "Return history is already loaded");
         }
         for (Return saved : savedReturns) {
-            returnHistory.computeIfAbsent(
-                    saved.getOriginalSaleId(),
-                    key -> new ArrayList<>()
-            ).add(saved);
+            addToHistory(saved);
         }
+    }
+
+    private void addToHistory(Return refund) {
+        int saleId = refund.getOriginalSaleId();
+        if (!returnHistory.containsKey(saleId)) {
+            returnHistory.put(saleId, new ArrayList<>());
+        }
+        returnHistory.get(saleId).add(refund);
     }
 
     // ================= CONFIGURATION CHECK =================
@@ -417,14 +422,14 @@ public class ReturnService {
 
             SaleItem original = findSaleItem(
                     sale,
-                    requested.originalSaleLineId()
+                    requested.getOriginalSaleLineId()
             );
 
             // Validate quantity according to product type.
 
             if (!context.validReturnQuantity(
                     original,
-                    requested.quantity())) {
+                    requested.getQuantity())) {
 
                 throw new IllegalArgumentException(
                         "Invalid quantity for product type");
@@ -432,12 +437,12 @@ public class ReturnService {
 
             // Validate inventory restoration eligibility.
 
-            if (requested.restock() &&
+            if (requested.isRestock() &&
 
                     !context.canRestock(
                             sale,
                             original,
-                            requested.quantity())) {
+                            requested.getQuantity())) {
 
                 throw new IllegalArgumentException(
                         "Product cannot be restocked");
@@ -446,8 +451,8 @@ public class ReturnService {
             ReturnItem item = calculateReturnItem(
                     original,
                     previous,
-                    requested.quantity(),
-                    requested.restock()
+                    requested.getQuantity(),
+                    requested.isRestock()
             );
 
             prepared.add(item);
@@ -533,9 +538,13 @@ public class ReturnService {
 
             return true;
 
-        } catch (IllegalArgumentException |
-                 IllegalStateException |
-                 ArithmeticException exception) {
+        } catch (IllegalArgumentException exception) {
+
+            return false;
+        } catch (IllegalStateException exception) {
+
+            return false;
+        } catch (ArithmeticException exception) {
 
             return false;
         }
@@ -730,10 +739,7 @@ public class ReturnService {
 
         // 12. Record successful refund.
 
-        returnHistory.computeIfAbsent(
-                sale.getTransactionId(),
-                key -> new ArrayList<>()
-        ).add(transaction);
+        addToHistory(transaction);
 
         processedRequests.add(
                 request.getRequestId());

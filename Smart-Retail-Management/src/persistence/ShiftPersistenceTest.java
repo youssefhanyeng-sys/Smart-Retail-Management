@@ -92,7 +92,7 @@ public final class ShiftPersistenceTest {
         reject(SHIFT_OPEN, () -> service.openShift(auth.getCurrentEmployee(), ZERO));
         reject(ACCESS_DENIED, () -> service.getActiveShift("2"));
         try {
-            coordinator.update(state -> {
+            TestUpdates.update(coordinator, state -> {
                 var session = signIn(state);
                 new ShiftService(state, session).closeShift(session.getCurrentEmployee(), ZERO);
                 throw new IllegalStateException("abort");
@@ -102,7 +102,7 @@ public final class ShiftPersistenceTest {
             check("abort".equals(expected.getMessage()), "Unexpected rollback");
         }
         check(!store.load().getShifts().getLast().isClosed(), "Rollback lost active shift");
-        var closed = coordinator.update(state -> {
+        var closed = TestUpdates.update(coordinator, state -> {
             var session = signIn(state);
             return new ShiftService(state, session).closeShift(session.getCurrentEmployee(), CLOSING);
         });
@@ -158,7 +158,7 @@ public final class ShiftPersistenceTest {
         Files.writeString(dir.resolve("shifts.csv"), "position\r\n0\r\n");
         refreshManifest(dir, "2");
         var coordinator = new StateCoordinator(store);
-        coordinator.update(candidate -> {
+        TestUpdates.update(coordinator, candidate -> {
             var auth = signIn(candidate);
             var shift = new ShiftService(candidate, auth).openShift(auth.getCurrentEmployee(), ZERO);
             check(shift.getShiftId().equals("2") && shift.calculateExpectedCash(candidate.getTransactions()).signum() == 0,

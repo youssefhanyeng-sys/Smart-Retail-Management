@@ -37,10 +37,28 @@ public final class FefoPlanner {
 
     /** Earliest expiry first; lots without expiry last, oldest received first (FIFO). */
     private static final Comparator<StockBatch> FEFO_ORDER =
-            Comparator.comparing(StockBatch::getExpiryDate,
-                            Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
-                    .thenComparing(StockBatch::getReceivedDate)
-                    .thenComparing(StockBatch::getBatchId);
+            new Comparator<StockBatch>() {
+                @Override
+                public int compare(StockBatch first, StockBatch second) {
+                    LocalDate firstExpiry = first.getExpiryDate();
+                    LocalDate secondExpiry = second.getExpiryDate();
+                    int result = 0;
+                    if (firstExpiry == null && secondExpiry != null) {
+                        result = 1;
+                    } else if (firstExpiry != null && secondExpiry == null) {
+                        result = -1;
+                    } else if (firstExpiry != null) {
+                        result = firstExpiry.compareTo(secondExpiry);
+                    }
+                    if (result == 0) {
+                        result = first.getReceivedDate().compareTo(second.getReceivedDate());
+                    }
+                    if (result == 0) {
+                        result = first.getBatchId().compareTo(second.getBatchId());
+                    }
+                    return result;
+                }
+            };
 
     private static List<StockBatch> usableBatches(String stockId,
                                                   Collection<StockBatch> batches,

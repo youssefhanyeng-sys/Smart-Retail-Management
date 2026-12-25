@@ -1,12 +1,11 @@
 package ui.gui;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.util.function.Predicate;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * Shared layout for the live back-office screens: a white work area, labelled forms and one status
@@ -19,7 +18,7 @@ abstract class BackOfficeScreen extends ManagementScreen {
     /** Shows the outcome of the last action. */
     final JLabel status = new JLabel(" ");
     /** Asks before a change that is hard to take back. Tests replace it. */
-    Predicate<String> confirm = question -> JOptionPane.showConfirmDialog(this, question, "Please confirm",
+    ConfirmQuestion confirm = question -> JOptionPane.showConfirmDialog(this, question, "Please confirm",
             JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
 
     protected BackOfficeScreen() {
@@ -35,7 +34,6 @@ abstract class BackOfficeScreen extends ManagementScreen {
     /** Reloads everything shown from the saved store. */
     public abstract void refresh();
 
-    @FunctionalInterface
     protected interface Change { void run() throws IOException; }
 
     /** Runs a change, reloads the screen and reports the result on the status line. */
@@ -48,7 +46,7 @@ abstract class BackOfficeScreen extends ManagementScreen {
         } catch (IOException failure) {
             report("Could not save. Check the data folder. Nothing was changed.", true);
         } catch (RuntimeException refused) {
-            report(LivePOSScreen.message(refused), true);
+            report(POSScreen.message(refused), true);
         }
         return false;
     }

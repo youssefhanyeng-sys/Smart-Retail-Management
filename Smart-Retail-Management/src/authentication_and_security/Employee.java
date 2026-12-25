@@ -1,7 +1,7 @@
 package authentication_and_security;
 
-import business_errors.BusinessException;
 import business_errors.BusinessException.BusinessCode;
+import business_errors.BusinessException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,8 +24,8 @@ public abstract class Employee {
     }
 
     Employee(EmployeeRecord record) {
-        this(record.id(), record.fullName(), record.phone(), record.email(), record.username(),
-                record.salary(), record.hireDate(), null, record);
+        this(record.getId(), record.getFullName(), record.getPhone(), record.getEmail(), record.getUsername(),
+                record.getSalary(), record.getHireDate(), null, record);
     }
 
     private Employee(String employeeId, String fullName, String phone, String email,
@@ -39,8 +39,8 @@ public abstract class Employee {
             }
             this.hireDate = hireDate;
             updateContact(fullName, phone, email);
-            this.password = stored == null ? new Password(password) : Password.restore(stored.verifier());
-            this.active = stored == null || stored.active();
+            this.password = stored == null ? new Password(password) : Password.restore(stored.getVerifier());
+            this.active = stored == null || stored.isActive();
         } finally {
             Password.clear(password);
         }

@@ -1,21 +1,31 @@
 package persistence;
 
 import java.io.IOException;
-import java.util.Objects;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Function;
 
 /**
- * Share one coordinator across the shop's services. Published states are never
- * mutated, so readers can snapshot the last commit while a writer is saving.
+ * Keeps the last saved shop data and saves every change to it.
+ *
+ * <p>Every change is made in the same three steps:</p>
+ * <pre>
+ * synchronized (state) {                      // one change at a time
+ *     AppState data = state.startChange();    // 1. take a private copy
+ *     data.addCustomer(customer);             // 2. change the copy
+ *     state.saveChange(data);                 // 3. check it and save it
+ * }
+ * </pre>
+ *
+ * <p>When step 2 or 3 throws an exception, the copy is simply forgotten and the
+ * shop keeps the data it had before.</p>
  */
 public final class StateCoordinator {
     private final DataStore dataStore;
-    private final ReentrantLock writeLock = new ReentrantLock();
     private volatile AppState currentState;
 
     public StateCoordinator(DataStore dataStore) throws IOException {
-        this.dataStore = Objects.requireNonNull(dataStore);
+        if (dataStore == null) {
+            throw new NullPointerException("A data store is required");
+        }
+        this.dataStore = dataStore;
         AppState loaded = dataStore.loadOrEmpty();
         if (loaded == null || !loaded.validateReferences()) {
             throw new IOException("Invalid initial application state");
@@ -23,42 +33,27 @@ public final class StateCoordinator {
         currentState = loaded.createSnapshot();
     }
 
+    /** A copy of the saved data for reading. Changing it does not change the shop. */
     public AppState getCurrentState() {
         return currentState.createSnapshot();
     }
 
-    /**
-     * Run a synchronous command against a private working copy. Helpers should
-     * use that copy directly. External side effects cannot be rolled back here.
-     */
-    public <T> T update(Function<AppState, T> work) throws IOException {
-        Objects.requireNonNull(work, "Update command is required");
-        if (writeLock.isHeldByCurrentThread()) {
-            throw new IllegalStateException("Nested updates are not allowed");
-        }
-        writeLock.lock();
-        try {
-            AppState candidate = currentState.createSnapshot();
-            T result = work.apply(candidate);
-            commit(candidate);
-            return result;
-        } finally {
-            // Rollback is automatic: on failure the local candidate is discarded.
-            writeLock.unlock();
-        }
+    /** Step 1: a private copy of the shop's data to work on. */
+    public synchronized AppState startChange() {
+        return currentState.createSnapshot();
     }
 
-    private void commit(AppState candidate) throws IOException {
-        if (candidate.getVersion() != currentState.getVersion()) {
-            throw new IllegalStateException("Only the coordinator may change the version");
+    /** Step 3: checks the changed copy, writes it to disk and makes it the current data. */
+    public synchronized void saveChange(AppState changed) throws IOException {
+        if (changed.getVersion() != currentState.getVersion()) {
+            throw new IllegalStateException("The shop data was changed by someone else. Try again.");
         }
-        if (!candidate.validateReferences()) {
+        if (!changed.validateReferences()) {
             throw new IllegalStateException("Update would leave invalid references or balances");
         }
-        // Detach any objects retained by the command, including its return value.
-        AppState next = candidate.createSnapshot();
+        // Copy again, so objects the caller still holds cannot change the saved data.
+        AppState next = changed.createSnapshot();
         next.incrementVersion();
-        // A store may retain its argument. Prepare both copies before doing any I/O.
         dataStore.save(next.createSnapshot());
         currentState = next;
     }

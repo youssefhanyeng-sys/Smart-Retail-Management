@@ -3,16 +3,14 @@ package ui.gui;
 import expense_transaction_queries.Expense;
 import expense_transaction_queries.FinancialReport;
 import store.Accounts;
-import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * Profit and loss for any dates, a sales-by-day chart, the best sellers and the shop's
@@ -21,7 +19,7 @@ import java.util.function.Supplier;
 final class ReportsScreen extends BackOfficeScreen {
     private static final String[] PERIODS = {"Today", "Last 7 days", "Last 30 days", "This month", "Last month", "Custom"};
     private final Accounts accounts;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     final JComboBox<String> period = new JComboBox<>(PERIODS);
     final JTextField from = new JTextField(10);
     final JTextField to = new JTextField(10);
@@ -41,7 +39,7 @@ final class ReportsScreen extends BackOfficeScreen {
     private FinancialReport report;
     private boolean syncing;
 
-    ReportsScreen(Accounts accounts, Supplier<StaffSession> session) {
+    ReportsScreen(Accounts accounts, SessionSource session) {
         this.accounts = accounts;
         this.session = session;
 
@@ -55,7 +53,7 @@ final class ReportsScreen extends BackOfficeScreen {
         range.add(new JLabel("To"));
         to.getAccessibleContext().setAccessibleName("To date");
         range.add(to);
-        range.add(button("Show", this::runReport));
+        range.add(button("Show", () -> runReport()));
         from.addActionListener(e -> runReport());
         to.addActionListener(e -> runReport());
         period.addActionListener(e -> {
@@ -103,7 +101,7 @@ final class ReportsScreen extends BackOfficeScreen {
                 .getListCellRendererComponent(list1, value == null ? "" : label(value), index, selected, focus));
         add.add(form("Category", category, "Description", description, "Amount", amount,
                 "Date (yyyy-mm-dd)", date, "Payment reference", reference), BorderLayout.CENTER);
-        add.add(button("Record expense", this::recordExpense), BorderLayout.SOUTH);
+        add.add(button("Record expense", () -> recordExpense()), BorderLayout.SOUTH);
         add.setPreferredSize(new Dimension(320, 300));
         expenseTab.add(add, BorderLayout.EAST);
         tabs.addTab("Expenses", expenseTab);
@@ -130,14 +128,27 @@ final class ReportsScreen extends BackOfficeScreen {
     /** Fills the date fields for a preset period; the last one leaves them for typing. */
     void choosePeriod(int index) {
         LocalDate today = LocalDate.now();
-        LocalDate start = switch (index) {
-            case 0 -> today;
-            case 1 -> today.minusDays(6);
-            case 2 -> today.minusDays(29);
-            case 3 -> today.withDayOfMonth(1);
-            case 4 -> today.minusMonths(1).withDayOfMonth(1);
-            default -> null;
-        };
+        LocalDate start;
+        switch (index) {
+            case 0:
+                start = today;
+                break;
+            case 1:
+                start = today.minusDays(6);
+                break;
+            case 2:
+                start = today.minusDays(29);
+                break;
+            case 3:
+                start = today.withDayOfMonth(1);
+                break;
+            case 4:
+                start = today.minusMonths(1).withDayOfMonth(1);
+                break;
+            default:
+                start = null;
+                break;
+        }
         if (start == null) return;
         LocalDate end = index == 4 ? today.withDayOfMonth(1).minusDays(1) : today;
         syncing = true;
@@ -172,20 +183,20 @@ final class ReportsScreen extends BackOfficeScreen {
             grossProfit.setText(Money.money(report.grossProfit()) + "  (" + report.grossMarginPercent() + "%)");
             operatingProfit.setText(Money.money(report.operatingProfit()) + " " + currency);
             operatingProfit.setForeground(report.operatingProfit().signum() < 0 ? ERROR : new Color(24, 55, 49));
-            salesCount.setText(report.salesCount() + "  |  avg " + Money.money(report.averageSale()));
+            salesCount.setText(report.getSalesCount() + "  |  avg " + Money.money(report.averageSale()));
             statement.setText(report.format(currency));
             statement.setCaretPosition(0);
             sellers.setRowCount(0);
-            for (var line : report.topProducts())
-                sellers.addRow(new Object[]{line.product(), line.quantity().stripTrailingZeros().toPlainString(),
-                        Money.money(line.revenue())});
+            for (FinancialReport.ProductLine line : report.getTopProducts())
+                sellers.addRow(new Object[]{line.getProduct(), line.getQuantity().stripTrailingZeros().toPlainString(),
+                        Money.money(line.getRevenue())});
             expenses.setRowCount(0);
-            for (var expense : accounts.expenses(session.get(), start, end))
-                expenses.addRow(new Object[]{expense.date(), label(expense.category()), expense.description(),
-                        Money.money(expense.amount()), expense.paymentReference()});
+            for (Accounts.ExpenseView expense : accounts.expenses(session.get(), start, end))
+                expenses.addRow(new Object[]{expense.getDate(), label(expense.getCategory()), expense.getDescription(),
+                        Money.money(expense.getAmount()), expense.getPaymentReference()});
             report(" ", false);
         } catch (RuntimeException refused) {
-            report(LivePOSScreen.message(refused), true);
+            report(POSScreen.message(refused), true);
         }
     }
 

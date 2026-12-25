@@ -1,5 +1,7 @@
 package ui.gui;
 
+import java.awt.*;
+import java.util.Map;
 import javax.swing.*;
 import javax.swing.border.AbstractBorder;
 import javax.swing.border.Border;
@@ -8,8 +10,6 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.text.JTextComponent;
-import java.awt.*;
-import java.util.Map;
 
 /**
  * Smart Coffee design system and look-and-feel installer.
@@ -109,10 +109,30 @@ public final class Theme {
             UIManager.put("OptionPane.background", SURFACE);
             UIManager.put("OptionPane.messageForeground", TEXT);
             return true;
-        } catch (ReflectiveOperationException | LinkageError | UnsupportedLookAndFeelException missing) {
+        } catch (ReflectiveOperationException missing) {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
+            } catch (ReflectiveOperationException ignored) {
+                // Keep Swing's default look.
+            } catch (UnsupportedLookAndFeelException ignored) {
+                // Keep Swing's default look.
+            }
+            return false;
+        } catch (LinkageError missing) {
+            try {
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            } catch (ReflectiveOperationException ignored) {
+                // Keep Swing's default look.
+            } catch (UnsupportedLookAndFeelException ignored) {
+                // Keep Swing's default look.
+            }
+            return false;
+        } catch (UnsupportedLookAndFeelException missing) {
+            try {
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            } catch (ReflectiveOperationException ignored) {
+                // Keep Swing's default look.
+            } catch (UnsupportedLookAndFeelException ignored) {
                 // Keep Swing's default look.
             }
             return false;
@@ -243,7 +263,8 @@ public final class Theme {
         TableCellRenderer defaultHeader = header.getDefaultRenderer();
         header.setDefaultRenderer((tbl, value, isSelected, hasFocus, row, col) -> {
             Component c = defaultHeader.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, col);
-            if (c instanceof JLabel lbl) {
+            if (c instanceof JLabel) {
+                JLabel lbl = (JLabel) c;
                 lbl.setBorder(new EmptyBorder(0, 12, 0, 12));
                 lbl.setBackground(SURFACE_ALT);
                 lbl.setForeground(MUTED);

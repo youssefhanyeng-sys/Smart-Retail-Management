@@ -1,15 +1,18 @@
 package ui.gui;
 
 import order.Order;
+import order.OrderItem;
 import order.OrderType;
 import payment.*;
+import product.DrinkVariant;
 import receipt.Receipt;
 
+import java.awt.*;
+import java.math.BigDecimal;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import java.awt.*;
 
 /**
  * Takes payment for a priced basket. The cashier types the card or wallet terminal's
@@ -18,7 +21,6 @@ import java.awt.*;
  */
 public final class CheckoutDialog extends JDialog {
     /** Charges the basket; the approver fields are null when no approval is needed. */
-    @FunctionalInterface
     interface Pay {
         Receipt pay(PaymentMethod method, String approverUsername, char[] approverPassword);
     }
@@ -51,8 +53,8 @@ public final class CheckoutDialog extends JDialog {
                 ? "Dine in, table " + order.getTableSessionId() : "Takeaway";
         summary.append(kind + "   |   " + order.getPickupName()
                 + (customerName == null ? "" : "   |   customer " + customerName) + "\n");
-        for (var line : order.getItems()) {
-            var size = line.getSelectedVariant();
+        for (OrderItem line : order.getItems()) {
+            DrinkVariant size = line.getSelectedVariant();
             summary.append(line.getQuantity() + " x " + line.getProduct().getName()
                     + (size == null ? "" : " | " + size.getSizeName())
                     + "    " + Money.money(line.calculateSubtotal()) + " " + currency + "\n");
@@ -123,7 +125,7 @@ public final class CheckoutDialog extends JDialog {
             receipt = checkout.pay(payment(), needsApproval ? approver.getText().strip() : null, secret);
             dispose();
         } catch (RuntimeException invalid) {
-            message.setText(LivePOSScreen.message(invalid));
+            message.setText(POSScreen.message(invalid));
             pay.setEnabled(true);
         } finally {
             if (secret != null) java.util.Arrays.fill(secret, '\0');
@@ -137,7 +139,7 @@ public final class CheckoutDialog extends JDialog {
             return;
         }
         try {
-            var change = payment.CashPayment.parse(cash.getText()).calculateChange(order.calculateTotal());
+            BigDecimal change = payment.CashPayment.parse(cash.getText()).calculateChange(order.calculateTotal());
             message.setText("Change due   " + Money.money(change) + " " + currency);
         } catch (IllegalArgumentException invalid) {
             message.setText(invalid.getMessage());
@@ -148,11 +150,14 @@ public final class CheckoutDialog extends JDialog {
         String ref = reference.getText().strip();
         if (method.getSelectedIndex() != 0 && ref.isEmpty())
             throw new IllegalArgumentException("Enter the terminal's payment reference.");
-        return switch (method.getSelectedIndex()) {
-            case 1 -> new CardPayment(ref, approved.isSelected());
-            case 2 -> new DigitalWalletPayment("Wallet", ref, approved.isSelected());
-            default -> payment.CashPayment.parse(cash.getText());
-        };
+        switch (method.getSelectedIndex()) {
+            case 1:
+                return new CardPayment(ref, approved.isSelected());
+            case 2:
+                return new DigitalWalletPayment("Wallet", ref, approved.isSelected());
+            default:
+                return payment.CashPayment.parse(cash.getText());
+        }
     }
 
     Receipt receipt() { return receipt; }

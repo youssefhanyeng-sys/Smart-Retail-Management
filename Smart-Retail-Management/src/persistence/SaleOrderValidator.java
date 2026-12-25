@@ -28,10 +28,21 @@ final class SaleOrderValidator {
             int customer = order.getCustomerId();
             if (customer != 0 && !customerIds.contains(customer)) return false;
 
-            boolean paid = switch (order.getStatus()) {
-                case PAID, PREPARING, READY, COMPLETED -> true;
-                case DRAFT, CANCELLED -> false;
-            };
+            boolean paid;
+            switch (order.getStatus()) {
+                case PAID:
+                case PREPARING:
+                case READY:
+                case COMPLETED:
+                    paid = true;
+                    break;
+                case DRAFT:
+                case CANCELLED:
+                    paid = false;
+                    break;
+                default:
+                    throw new IllegalStateException("Unexpected value: " + (order.getStatus()));
+            }
             if (paid != (order.getPaidAt() != null)) return false;
             if (!paid) continue;
 

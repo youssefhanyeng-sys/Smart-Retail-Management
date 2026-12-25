@@ -2,26 +2,25 @@ package product;
 
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
-
+import authentication_and_security.PermissionCheck;
 import inventory.MeasurementUnit;
 import util.IdGenerator;
 
 import java.math.BigDecimal;
 import java.util.*;
-import java.util.function.BiPredicate;
 
 /** A catalog for one in-memory state. The caller supplies the current permission check. */
 public final class ProductManager {
     private final Map<String, Category> categories = new LinkedHashMap<>();
     private final Map<String, Product> products = new LinkedHashMap<>();
-    private final BiPredicate<Employee, Permission> allowed;
+    private final PermissionCheck allowed;
 
-    public ProductManager(BiPredicate<Employee, Permission> allowed) {
+    public ProductManager(PermissionCheck allowed) {
         this.allowed = Objects.requireNonNull(allowed);
     }
 
     private void require(Employee actor, Permission permission) {
-        if (actor == null || !allowed.test(actor, permission)) {
+        if (actor == null || !allowed.isAllowed(actor, permission)) {
             throw new SecurityException("Missing permission: " + permission);
         }
     }
@@ -63,8 +62,12 @@ public final class ProductManager {
         require(actor, Permission.MANAGE_RECIPES);
         MenuItem product = new MenuItem(Integer.toString(ids.nextId(IdGenerator.Category.PRODUCT)),
                 sku, name, description, categoryId, basePrice, imagePath, preparationMinutes);
-        variants.forEach(product::addVariant);
-        optionGroups.forEach(product::addOptionGroup);
+        for (DrinkVariant drinkVariant : variants) {
+            product.addVariant(drinkVariant);
+        }
+        for (OptionGroup optionGroup : optionGroups) {
+            product.addOptionGroup(optionGroup);
+        }
         addProduct(actor, product);
         return product;
     }
@@ -89,8 +92,12 @@ public final class ProductManager {
                 throw new IllegalArgumentException("Duplicate category name");
             }
         }
-        if (!category.isActive() && getProductsByCategory(id).stream().anyMatch(Product::isActive)) {
-            throw new IllegalStateException("Move or deactivate active products first");
+        if (!category.isActive()) {
+            for (Product product : getProductsByCategory(id)) {
+                if (product.isActive()) {
+                    throw new IllegalStateException("Move or deactivate active products first");
+                }
+            }
         }
         categories.put(id, category);
     }
@@ -123,7 +130,8 @@ public final class ProductManager {
                 throw new IllegalArgumentException("Duplicate SKU");
             }
         }
-        if (product instanceof MenuItem drink) {
+        if (product instanceof MenuItem) {
+            MenuItem drink = (MenuItem) product;
             Set<String> optionIds = new HashSet<>();
             for (OptionGroup group : drink.getOptionGroups()) {
                 for (DrinkOption option : group.getOptions()) {
@@ -168,14 +176,24 @@ public final class ProductManager {
     }
 
     public List<Product> getProductsByCategory(String id) {
-        return products.values().stream().filter(p -> p.getCategoryId().equals(id)).toList();
+        List<Product> result = new ArrayList<>();
+        for (Product product : products.values()) {
+            if (product.getCategoryId().equals(id)) {
+                result.add(product);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 
     public List<Product> searchProducts(String keyword) {
         String query = keyword.strip().toLowerCase(Locale.ROOT);
-        return products.values().stream()
-                .filter(p -> p.getName().toLowerCase(Locale.ROOT).contains(query)
-                        || p.getSku().toLowerCase(Locale.ROOT).contains(query))
-                .toList();
+        List<Product> result = new ArrayList<>();
+        for (Product product : products.values()) {
+            if (product.getName().toLowerCase(Locale.ROOT).contains(query)
+                        || product.getSku().toLowerCase(Locale.ROOT).contains(query)) {
+                result.add(product);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 }

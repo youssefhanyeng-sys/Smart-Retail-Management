@@ -77,7 +77,7 @@ final class SnapshotTables {
 
     SnapshotTables() {
         for (Table table : Table.values()) {
-            var records = new ArrayList<List<String>>();
+            ArrayList<List<String>> records = new ArrayList<List<String>>();
             records.add(table.header);
             data.put(table, records);
         }
@@ -86,17 +86,26 @@ final class SnapshotTables {
     // Reserve \N for null. Escape a leading backslash so empty strings and literal \N survive.
     private static String format(Object value) {
         if (value == null) return "\\N";
-        String text = value instanceof BigDecimal decimal ? decimal.toPlainString() : value.toString();
+        String text = value instanceof BigDecimal ? ((BigDecimal) value).toPlainString() : value.toString();
         return text.startsWith("\\") ? "\\" + text : text;
     }
 
     void add(Table table, Object... values) {
         if (values.length != table.header.size()) throw new IllegalArgumentException("Width of " + table);
-        data.get(table).add(Arrays.stream(values).map(SnapshotTables::format).toList());
+        List<String> fields = new ArrayList<>();
+        for (Object value : values) {
+            fields.add(format(value));
+        }
+        data.get(table).add(fields);
     }
 
     List<Row> rows(Table table) {
-        return data.get(table).stream().skip(1).map(fields -> new Row(table, fields)).toList();
+        List<List<String>> lines = data.get(table);
+        List<Row> rows = new ArrayList<>();
+        for (int i = 1; i < lines.size(); i++) { // line 0 is the header
+            rows.add(new Row(table, lines.get(i)));
+        }
+        return Collections.unmodifiableList(rows);
     }
 
     static final class Row {
@@ -121,11 +130,14 @@ final class SnapshotTables {
             return new BigDecimal(value);
         }
         boolean flag(String key) {
-            return switch (text(key)) {
-                case "true" -> true;
-                case "false" -> false;
-                default -> throw new IllegalArgumentException("Invalid " + key);
-            };
+            switch (text(key)) {
+                case "true":
+                    return true;
+                case "false":
+                    return false;
+                default:
+                    throw new IllegalArgumentException("Invalid " + key);
+            }
         }
         LocalDate date(String key) { return text(key) == null ? null : LocalDate.parse(text(key)); }
         LocalDateTime time(String key) { return text(key) == null ? null : LocalDateTime.parse(text(key)); }
@@ -135,8 +147,14 @@ final class SnapshotTables {
     Map<List<String>, List<Row>> index(Table table, int columns) {
         Map<List<String>, List<Row>> result = new HashMap<>();
         for (Row row : rows(table)) {
-            var key = table.header.subList(0, columns).stream().map(row::text).toList();
-            result.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
+            List<String> key = new ArrayList<>();
+            for (String text : table.header.subList(0, columns)) {
+                key.add(row.text(text));
+            }
+            if (!result.containsKey(key)) {
+                result.put(key, new ArrayList<>());
+            }
+            result.get(key).add(row);
         }
         return result;
     }
@@ -158,7 +176,7 @@ final class SnapshotTables {
         for (Table table : Table.values()) {
             if (legacy && table == Table.EMPLOYEES) continue;
             if (!table.presentIn(schemaNumber)) continue;
-            var rows = csv.readRows(directory.resolve(table.file));
+            List<List<String>> rows = csv.readRows(directory.resolve(table.file));
             boolean positionsOnly = (legacy && table == Table.AUDIT_LOGS)
                     || ((legacy || "2".equals(schema)) && table == Table.SHIFTS);
             if (!rows.get(0).equals(positionsOnly ? List.of("position") : table.header)

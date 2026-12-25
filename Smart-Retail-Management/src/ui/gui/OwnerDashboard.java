@@ -1,28 +1,30 @@
 package ui.gui;
 
+import expense_transaction_queries.FinancialReport;
 import notification.Notification;
 import notification.NotificationPriority;
 import store.Accounts;
 import store.LiveStore;
 import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 
 /**
  * The owner's and manager's start page: today's sales, the kitchen queue, the person's own
  * shift and every alert (low or expiring stock, ready orders), with links to act on them.
  */
-final class TodayScreen extends BackOfficeScreen {
+final class OwnerDashboard extends BackOfficeScreen {
     private final LiveStore store;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     private final ScreenController controller;
     private final JLabel greeting = new JLabel(" ");
     private final JLabel sales = value();
@@ -33,7 +35,7 @@ final class TodayScreen extends BackOfficeScreen {
     private final JList<Notification> alertList = new JList<>(alerts);
     private final JLabel alertTitle = new JLabel("Alerts");
 
-    TodayScreen(LiveStore store, Supplier<StaffSession> session, ScreenController controller) {
+    OwnerDashboard(LiveStore store, SessionSource session, ScreenController controller) {
         this.store = store;
         this.session = session;
         this.controller = controller;
@@ -104,17 +106,25 @@ final class TodayScreen extends BackOfficeScreen {
                 + today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)));
         Accounts accounts = store.accounts();
         String currency = accounts.currency();
-        var report = accounts.report(me, today, today);
+        FinancialReport report = accounts.report(me, today, today);
         sales.setText(Money.money(report.netSales()) + " " + currency);
-        average.setText(report.salesCount() + (report.salesCount() == 0 ? "" : "  |  avg " + Money.money(report.averageSale())));
+        average.setText(report.getSalesCount() + (report.getSalesCount() == 0 ? "" : "  |  avg " + Money.money(report.averageSale())));
         long waiting = store.kitchenBoard(me).size();
         queue.setText(waiting == 0 ? "Empty" : waiting + (waiting == 1 ? " order" : " orders"));
-        var mine = accounts.currentShift(me);
-        shift.setText(mine == null ? "Not open" : "Drawer " + Money.money(mine.expectedCash()));
+        Accounts.ShiftView mine = accounts.currentShift(me);
+        shift.setText(mine == null ? "Not open" : "Drawer " + Money.money(mine.getExpectedCash()));
         List<Notification> current = store.alerts(me);
         alerts.clear();
-        current.stream().sorted(java.util.Comparator.comparing(Notification::getPriority).reversed())
-                .forEach(alerts::addElement);
+        List<Notification> sorted = new ArrayList<>(current);
+        sorted.sort(new Comparator<Notification>() {
+            @Override
+            public int compare(Notification first, Notification second) {
+                return second.getPriority().compareTo(first.getPriority());
+            }
+        });
+        for (Notification notification : sorted) {
+            alerts.addElement(notification);
+        }
         alertTitle.setText(current.isEmpty() ? "No alerts. Stock and orders look fine."
                 : current.size() + (current.size() == 1 ? " alert" : " alerts"));
     }
