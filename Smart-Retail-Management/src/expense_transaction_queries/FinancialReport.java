@@ -20,31 +20,136 @@ import java.util.Map;
  * only when it is sold, or waste when it is thrown away. {@code purchases} shows what
  * was spent on deliveries in the period.
  */
-public record FinancialReport(
-        LocalDate from,
-        LocalDate to,
-        int salesCount,
-        BigDecimal grossSales,
-        BigDecimal discounts,
-        int refundCount,
-        BigDecimal refunds,
-        BigDecimal taxCollected,
-        BigDecimal costOfGoodsSold,
-        BigDecimal wasteAndCorrections,
-        BigDecimal expenseTotal,
-        Map<Expense.Category, BigDecimal> expensesByCategory,
-        BigDecimal purchases,
-        BigDecimal purchasesPaid,
-        Map<String, BigDecimal> takingsByMethod,
-        List<ProductLine> topProducts) {
+public class FinancialReport {
+    private final LocalDate from;
+    private final LocalDate to;
+    private final int salesCount;
+    private final BigDecimal grossSales;
+    private final BigDecimal discounts;
+    private final int refundCount;
+    private final BigDecimal refunds;
+    private final BigDecimal taxCollected;
+    private final BigDecimal costOfGoodsSold;
+    private final BigDecimal wasteAndCorrections;
+    private final BigDecimal expenseTotal;
+    private final Map<Expense.Category, BigDecimal> expensesByCategory;
+    private final BigDecimal purchases;
+    private final BigDecimal purchasesPaid;
+    private final Map<String, BigDecimal> takingsByMethod;
+    private final List<ProductLine> topProducts;
+
+    public FinancialReport(LocalDate from, LocalDate to, int salesCount, BigDecimal grossSales,
+            BigDecimal discounts, int refundCount, BigDecimal refunds,
+            BigDecimal taxCollected, BigDecimal costOfGoodsSold,
+            BigDecimal wasteAndCorrections, BigDecimal expenseTotal,
+            Map<Expense.Category, BigDecimal> expensesByCategory, BigDecimal purchases,
+            BigDecimal purchasesPaid, Map<String, BigDecimal> takingsByMethod,
+            List<ProductLine> topProducts) {
+        this.from = from;
+        this.to = to;
+        this.salesCount = salesCount;
+        this.grossSales = grossSales;
+        this.discounts = discounts;
+        this.refundCount = refundCount;
+        this.refunds = refunds;
+        this.taxCollected = taxCollected;
+        this.costOfGoodsSold = costOfGoodsSold;
+        this.wasteAndCorrections = wasteAndCorrections;
+        this.expenseTotal = expenseTotal;
+        this.expensesByCategory = Map.copyOf(expensesByCategory);
+        this.purchases = purchases;
+        this.purchasesPaid = purchasesPaid;
+        this.takingsByMethod = Map.copyOf(takingsByMethod);
+        this.topProducts = List.copyOf(topProducts);
+    }
+
+    public LocalDate getFrom() {
+        return from;
+    }
+
+    public LocalDate getTo() {
+        return to;
+    }
+
+    public int getSalesCount() {
+        return salesCount;
+    }
+
+    public BigDecimal getGrossSales() {
+        return grossSales;
+    }
+
+    public BigDecimal getDiscounts() {
+        return discounts;
+    }
+
+    public int getRefundCount() {
+        return refundCount;
+    }
+
+    public BigDecimal getRefunds() {
+        return refunds;
+    }
+
+    public BigDecimal getTaxCollected() {
+        return taxCollected;
+    }
+
+    public BigDecimal getCostOfGoodsSold() {
+        return costOfGoodsSold;
+    }
+
+    public BigDecimal getWasteAndCorrections() {
+        return wasteAndCorrections;
+    }
+
+    public BigDecimal getExpenseTotal() {
+        return expenseTotal;
+    }
+
+    public Map<Expense.Category, BigDecimal> getExpensesByCategory() {
+        return expensesByCategory;
+    }
+
+    public BigDecimal getPurchases() {
+        return purchases;
+    }
+
+    public BigDecimal getPurchasesPaid() {
+        return purchasesPaid;
+    }
+
+    public Map<String, BigDecimal> getTakingsByMethod() {
+        return takingsByMethod;
+    }
+
+    public List<ProductLine> getTopProducts() {
+        return topProducts;
+    }
 
     /** One product's sales in the period, after discounts and refunds are not deducted. */
-    public record ProductLine(String product, BigDecimal quantity, BigDecimal revenue) { }
+    public static class ProductLine {
+        private final String product;
+        private final BigDecimal quantity;
+        private final BigDecimal revenue;
 
-    public FinancialReport {
-        expensesByCategory = Map.copyOf(expensesByCategory);
-        takingsByMethod = Map.copyOf(takingsByMethod);
-        topProducts = List.copyOf(topProducts);
+        public ProductLine(String product, BigDecimal quantity, BigDecimal revenue) {
+            this.product = product;
+            this.quantity = quantity;
+            this.revenue = revenue;
+        }
+
+        public String getProduct() {
+            return product;
+        }
+
+        public BigDecimal getQuantity() {
+            return quantity;
+        }
+
+        public BigDecimal getRevenue() {
+            return revenue;
+        }
     }
 
     public BigDecimal netSales() {
@@ -84,7 +189,7 @@ public record FinancialReport(
         row(text, "Gross profit (" + grossMarginPercent().toPlainString() + "%)", grossProfit(), currency);
         row(text, "Waste and stock corrections", wasteAndCorrections.negate(), currency);
         row(text, "Operating expenses", expenseTotal.negate(), currency);
-        for (var entry : new java.util.TreeMap<>(expensesByCategory).entrySet())
+        for (Map.Entry<Expense.Category, BigDecimal> entry : new java.util.TreeMap<>(expensesByCategory).entrySet())
             row(text, "  " + entry.getKey().name().charAt(0) + entry.getKey().name().substring(1).toLowerCase(),
                     entry.getValue().negate(), currency);
         row(text, "Operating profit", operatingProfit(), currency);
@@ -93,13 +198,13 @@ public record FinancialReport(
         row(text, "Average sale", averageSale(), currency);
         row(text, "Stock delivered", purchases, currency);
         row(text, "Paid to suppliers", purchasesPaid, currency);
-        for (var entry : new java.util.TreeMap<>(takingsByMethod).entrySet())
+        for (Map.Entry<String, BigDecimal> entry : new java.util.TreeMap<>(takingsByMethod).entrySet())
             row(text, "Takings by " + entry.getKey().toLowerCase().replace('_', ' '), entry.getValue(), currency);
         if (!topProducts.isEmpty()) {
             text.append("Best sellers\n");
             for (ProductLine line : topProducts)
-                text.append(String.format("  %s x %s | %s %s%n", line.quantity().stripTrailingZeros().toPlainString(),
-                        line.product(), money(line.revenue()), currency));
+                text.append(String.format("  %s x %s | %s %s%n", line.getQuantity().stripTrailingZeros().toPlainString(),
+                        line.getProduct(), money(line.getRevenue()), currency));
         }
         return text.toString();
     }

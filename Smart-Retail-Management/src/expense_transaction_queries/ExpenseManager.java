@@ -10,6 +10,8 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -43,25 +45,51 @@ public final class ExpenseManager {
     }
 
     public Expense findById(int transactionId) {
-        return all().stream().filter(e -> e.getTransactionId() == transactionId).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("No expense " + transactionId + "."));
+        for (Expense expense : all()) {
+            if (expense.getTransactionId() == transactionId) {
+                return expense;
+            }
+        }
+        throw new IllegalArgumentException("No expense " + transactionId + ".");
     }
 
     /** Expenses dated within the range, both ends included, oldest first. */
     public List<Expense> listExpenses(LocalDate from, LocalDate to) {
         TransactionManager.validateDateRange(from, to);
-        return all().stream()
-                .filter(e -> !e.getDate().isBefore(from) && !e.getDate().isAfter(to))
-                .sorted(Comparator.comparing(Expense::getDate).thenComparingInt(Transaction::getTransactionId))
-                .toList();
+        List<Expense> sorted = new ArrayList<>();
+        for (Expense expense : all()) {
+            if (!expense.getDate().isBefore(from) && !expense.getDate().isAfter(to)) {
+                sorted.add(expense);
+            }
+        }
+        sorted.sort(new Comparator<Expense>() {
+            @Override
+            public int compare(Expense first, Expense second) {
+                int result = first.getDate().compareTo(second.getDate());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(first.getTransactionId(), second.getTransactionId());
+            }
+        });
+        return Collections.unmodifiableList(sorted);
     }
 
     public BigDecimal getTotalExpenses(LocalDate from, LocalDate to) {
-        return listExpenses(from, to).stream().map(Expense::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = BigDecimal.ZERO;
+        for (Expense expense : listExpenses(from, to)) {
+            total = total.add(expense.getAmount());
+        }
+        return total;
     }
 
     private List<Expense> all() {
-        return state.getTransactions().stream()
-                .filter(Expense.class::isInstance).map(Expense.class::cast).toList();
+        List<Expense> result = new ArrayList<>();
+        for (Transaction transaction : state.getTransactions()) {
+            if (transaction instanceof Expense) {
+                result.add((Expense) transaction);
+            }
+        }
+        return result;
     }
 }

@@ -1,17 +1,13 @@
 package supplier;
 
-import persistence.AppState;
-
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
-
+import authentication_and_security.PermissionCheck;
+import persistence.AppState;
 import util.IdGenerator;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.function.BiPredicate;
 
 /**
  * Supplier records. They live in the shop's AppState, so a command's changes are saved
@@ -19,20 +15,20 @@ import java.util.function.BiPredicate;
  */
 public final class SupplierManager {
     private final AppState state;
-    private final BiPredicate<Employee, Permission> allowed;
+    private final PermissionCheck allowed;
 
-    public SupplierManager(AppState state, BiPredicate<Employee, Permission> allowed) {
+    public SupplierManager(AppState state, PermissionCheck allowed) {
         this.state = Objects.requireNonNull(state);
         this.allowed = Objects.requireNonNull(allowed);
     }
 
     /** A manager over its own empty state, for unit tests and standalone use. */
-    public SupplierManager(BiPredicate<Employee, Permission> allowed) {
+    public SupplierManager(PermissionCheck allowed) {
         this(new AppState(), allowed);
     }
 
     private void require(Employee actor) {
-        if (actor == null || !allowed.test(actor, Permission.MANAGE_SUPPLIERS)) {
+        if (actor == null || !allowed.isAllowed(actor, Permission.MANAGE_SUPPLIERS)) {
             throw new SecurityException("Missing permission: " + Permission.MANAGE_SUPPLIERS);
         }
     }

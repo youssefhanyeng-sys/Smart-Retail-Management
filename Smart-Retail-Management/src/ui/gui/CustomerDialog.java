@@ -1,13 +1,13 @@
 package ui.gui;
 
-import store.LiveStore;
 import store.LiveStore.CustomerView;
+import store.LiveStore;
 import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.io.IOException;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 
 /**
  * Finds a registered customer by name or phone, or registers a new one, so the sale earns
@@ -97,7 +97,7 @@ final class CustomerDialog extends JDialog {
             status.setText(results.isEmpty() ? "No customer matches. Register them below." : " ");
             if (!results.isEmpty()) list.setSelectedIndex(0);
         } catch (RuntimeException failure) {
-            status.setText(LivePOSScreen.message(failure));
+            status.setText(POSScreen.message(failure));
         }
     }
 
@@ -107,11 +107,11 @@ final class CustomerDialog extends JDialog {
             status.setText("Search and select a customer first.");
             return;
         }
-        JTextField editName = new JTextField(selected.fullName(), 18);
-        JTextField editPhone = new JTextField(selected.phone(), 18);
-        JTextField editEmail = new JTextField(selected.email(), 18);
-        JCheckBox editLoyalty = new JCheckBox("Enrolled in loyalty", selected.member());
-        if (selected.member()) editLoyalty.setEnabled(false);
+        JTextField editName = new JTextField(selected.getFullName(), 18);
+        JTextField editPhone = new JTextField(selected.getPhone(), 18);
+        JTextField editEmail = new JTextField(selected.getEmail(), 18);
+        JCheckBox editLoyalty = new JCheckBox("Enrolled in loyalty", selected.isMember());
+        if (selected.isMember()) editLoyalty.setEnabled(false);
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
         form.add(new JLabel("Full name"));
         form.add(editName);
@@ -126,16 +126,16 @@ final class CustomerDialog extends JDialog {
             return;
         }
         try {
-            CustomerView updated = store.updateCustomer(session, selected.id(),
+            CustomerView updated = store.updateCustomer(session, selected.getId(),
                     editName.getText(), editPhone.getText(), editEmail.getText(), editLoyalty.isSelected());
             int idx = list.getSelectedIndex();
             results.set(idx, updated);
             list.setSelectedIndex(idx);
-            status.setText("Updated " + updated.fullName() + ".");
+            status.setText("Updated " + updated.getFullName() + ".");
         } catch (IOException failure) {
             status.setText("Could not save customer changes. Check the data folder.");
         } catch (RuntimeException failure) {
-            status.setText(LivePOSScreen.message(failure));
+            status.setText(POSScreen.message(failure));
         }
     }
 
@@ -156,7 +156,7 @@ final class CustomerDialog extends JDialog {
         } catch (IOException failure) {
             status.setText("Could not save the customer. Check the data folder.");
         } catch (RuntimeException failure) {
-            status.setText(LivePOSScreen.message(failure));
+            status.setText(POSScreen.message(failure));
         }
     }
 

@@ -4,19 +4,19 @@ import order.SelectedOption;
 import product.DrinkOption;
 import product.DrinkVariant;
 import product.MenuItem;
+import product.OptionGroup;
 import product.Product;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 
 public final class CustomizationDialog extends JDialog {
-    @FunctionalInterface
     interface AddLine {
         void add(int quantity, String notes, DrinkVariant variant, List<SelectedOption> options);
     }
@@ -37,17 +37,18 @@ public final class CustomizationDialog extends JDialog {
         Keys.closeOnEscape(this);
         JPanel fields = new JPanel(new GridLayout(0, 2, 12, 10));
         fields.setBorder(new EmptyBorder(20, 20, 10, 20));
-        List<DrinkVariant> variants = product instanceof MenuItem drink ? drink.getAvailableVariants() : List.of();
-        if (product instanceof MenuItem drink) {
+        List<DrinkVariant> variants = product instanceof MenuItem ? ((MenuItem) product).getAvailableVariants() : List.of();
+        if (product instanceof MenuItem) {
+            MenuItem drink = (MenuItem) product;
             for (DrinkVariant variant : variants)
                 sizes.addItem(variant.getSizeName() + " • " + Money.money(variant.getPrice()) + " " + currency);
             fields.add(new JLabel("Size"));
             fields.add(sizes);
-            for (var group : drink.getOptionGroups()) {
+            for (OptionGroup group : drink.getOptionGroups()) {
                 for (DrinkOption option : group.getOptions()) {
                     if (!option.isAvailable()) continue;
                     int limit = Math.min(group.getMaxSelections(), option.getMaxSelection());
-                    var spinner = new JSpinner(new SpinnerNumberModel(0, 0, limit, 1));
+                    JSpinner spinner = new JSpinner(new SpinnerNumberModel(0, 0, limit, 1));
                     extras.put(option, spinner);
                     fields.add(new JLabel(option.getName() + " (+" + Money.money(option.getExtraPrice()) + ")"));
                     fields.add(spinner);
@@ -65,7 +66,7 @@ public final class CustomizationDialog extends JDialog {
             try {
                 count.commitEdit();
                 List<SelectedOption> options = new ArrayList<>();
-                for (var entry : extras.entrySet()) {
+                for (Map.Entry<DrinkOption, JSpinner> entry : extras.entrySet()) {
                     entry.getValue().commitEdit();
                     int n = (int) entry.getValue().getValue();
                     if (n > 0) options.add(new SelectedOption(entry.getKey(), n));
@@ -76,7 +77,9 @@ public final class CustomizationDialog extends JDialog {
                 dispose();
             } catch (ParseException invalid) {
                 error.setText("Check the quantity and options.");
-            } catch (IllegalArgumentException | IllegalStateException invalid) {
+            } catch (IllegalArgumentException invalid) {
+                error.setText(invalid.getMessage());
+            } catch (IllegalStateException invalid) {
                 error.setText(invalid.getMessage());
             }
         });

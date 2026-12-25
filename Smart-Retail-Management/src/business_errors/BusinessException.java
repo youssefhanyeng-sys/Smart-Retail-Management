@@ -24,23 +24,43 @@ public class BusinessException extends RuntimeException {
     }
 
     public BusinessException(BusinessCode code) {
-        super(switch (code) {
-            case INVALID_INPUT -> "Check the supplied values.";
-            case SETUP_COMPLETE -> "Setup already completed. Sign in.";
-            case INVALID_LOGIN -> "Invalid username or password.";
-            case SESSION_REQUIRED -> "Please sign in again.";
-            case ACCESS_DENIED -> "You do not have permission.";
-            case DUPLICATE_ACCOUNT -> "Employee ID or username already exists.";
-            case NOT_FOUND -> "Record not found.";
-            case LAST_OWNER -> "Keep at least one active owner.";
-            case SHIFT_OPEN -> "Close the current shift first.";
-            case NO_SHIFT -> "No active shift.";
-            case SHIFT_CLOSED -> "Shift already closed.";
-            case HASH_FAILURE -> "Credential service unavailable.";
-            case SAVE_FAILED -> "Save failed. Previous data retained.";
-            case INTEGRATION_FAILURE -> "Action failed. Check module configuration.";
-        });
+        super(messageFor(code));
         this.code = code;
+    }
+
+    private static String messageFor(BusinessCode code) {
+        switch (code) {
+            case INVALID_INPUT:
+                return "Check the supplied values.";
+            case SETUP_COMPLETE:
+                return "Setup already completed. Sign in.";
+            case INVALID_LOGIN:
+                return "Invalid username or password.";
+            case SESSION_REQUIRED:
+                return "Please sign in again.";
+            case ACCESS_DENIED:
+                return "You do not have permission.";
+            case DUPLICATE_ACCOUNT:
+                return "Employee ID or username already exists.";
+            case NOT_FOUND:
+                return "Record not found.";
+            case LAST_OWNER:
+                return "Keep at least one active owner.";
+            case SHIFT_OPEN:
+                return "Close the current shift first.";
+            case NO_SHIFT:
+                return "No active shift.";
+            case SHIFT_CLOSED:
+                return "Shift already closed.";
+            case HASH_FAILURE:
+                return "Credential service unavailable.";
+            case SAVE_FAILED:
+                return "Save failed. Previous data retained.";
+            case INTEGRATION_FAILURE:
+                return "Action failed. Check module configuration.";
+            default:
+                return "Action failed.";
+        }
     }
 
     public static String validateId(String s) {

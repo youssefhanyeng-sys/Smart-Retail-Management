@@ -9,13 +9,12 @@ public final class ReturnRequest {
 
     // ================= REQUESTED ITEM =================
 
-    public record RequestedItem(
-            int originalSaleLineId,
-            BigDecimal quantity,
-            boolean restock) {
+    public static class RequestedItem {
+        private final int originalSaleLineId;
+        private final BigDecimal quantity;
+        private final boolean restock;
 
-        public RequestedItem {
-
+        public RequestedItem(int originalSaleLineId, BigDecimal quantity, boolean restock) {
             if (originalSaleLineId <= 0) {
 
                 throw new IllegalArgumentException(
@@ -28,6 +27,21 @@ public final class ReturnRequest {
                 throw new IllegalArgumentException(
                         "Returned quantity must be positive");
             }
+            this.originalSaleLineId = originalSaleLineId;
+            this.quantity = quantity;
+            this.restock = restock;
+        }
+
+        public int getOriginalSaleLineId() {
+            return originalSaleLineId;
+        }
+
+        public BigDecimal getQuantity() {
+            return quantity;
+        }
+
+        public boolean isRestock() {
+            return restock;
         }
     }
 
@@ -94,7 +108,7 @@ public final class ReturnRequest {
             }
 
             if (!lineIds.add(
-                    item.originalSaleLineId())) {
+                    item.getOriginalSaleLineId())) {
 
                 throw new IllegalArgumentException(
                         "Duplicate original sale line");
@@ -145,7 +159,7 @@ public final class ReturnRequest {
 
         for (RequestedItem item : items) {
 
-            if (item.restock()) {
+            if (item.isRestock()) {
 
                 return true;
             }

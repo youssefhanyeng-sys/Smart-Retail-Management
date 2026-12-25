@@ -7,6 +7,8 @@ import inventory.InventoryManager;
 import inventory.StockMovement;
 import kitchen.KitchenService;
 import payment.*;
+import product.DrinkVariant;
+import product.Product;
 import receipt.Receipt;
 import receipt.ReceiptService;
 import transaction.sale.*;
@@ -16,22 +18,21 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public final class POSService {
 
     // ================= CASHIER SESSION =================
 
-    public record Session(
-            int cashierId,
-            int shiftId,
-            String cashierName,
-            String store,
-            String address,
-            String currency) {
+    public static class Session {
+        private final int cashierId;
+        private final int shiftId;
+        private final String cashierName;
+        private final String store;
+        private final String address;
+        private final String currency;
 
-        public Session {
-
+        public Session(int cashierId, int shiftId, String cashierName, String store, String address,
+                String currency) {
             if (cashierId <= 0 ||
                     shiftId < 0 ||
                     cashierName == null ||
@@ -44,6 +45,36 @@ public final class POSService {
                 throw new IllegalArgumentException(
                         "Invalid session");
             }
+            this.cashierId = cashierId;
+            this.shiftId = shiftId;
+            this.cashierName = cashierName;
+            this.store = store;
+            this.address = address;
+            this.currency = currency;
+        }
+
+        public int getCashierId() {
+            return cashierId;
+        }
+
+        public int getShiftId() {
+            return shiftId;
+        }
+
+        public String getCashierName() {
+            return cashierName;
+        }
+
+        public String getStore() {
+            return store;
+        }
+
+        public String getAddress() {
+            return address;
+        }
+
+        public String getCurrency() {
+            return currency;
         }
     }
 
@@ -143,7 +174,7 @@ public final class POSService {
                 id,
                 id,
                 name,
-                session.cashierId(),
+                session.getCashierId(),
                 type,
                 taxRate
         );
@@ -209,17 +240,21 @@ public final class POSService {
 
     private boolean current(OrderItem line) {
 
-        return line != null &&
+        if (line == null) {
+            return false;
+        }
 
-                menu.getAvailableProducts()
-                        .stream()
-                        .anyMatch(product ->
-                                product == line.getProduct()) &&
+        boolean onMenu = false;
 
+        for (Product product : menu.getAvailableProducts()) {
+            if (product == line.getProduct()) {
+                onMenu = true;
+            }
+        }
+
+        return onMenu &&
                 line.calculateUnitPrice()
-                        .compareTo(
-                                line.calculateCurrentUnitPrice()
-                        ) == 0;
+                        .compareTo(line.calculateCurrentUnitPrice()) == 0;
     }
 
     // ================= ADD ORDER ITEM =================
@@ -272,11 +307,13 @@ public final class POSService {
             return false;
         }
 
-        return order.getItems()
-                .stream()
-                .allMatch(this::current)
+        for (OrderItem item : order.getItems()) {
+            if (!current(item)) {
+                return false;
+            }
+        }
 
-                && discounts.validateDiscount(order)
+        return discounts.validateDiscount(order)
 
                 && inventory.canFulfill(order);
     }
@@ -291,7 +328,7 @@ public final class POSService {
                 context.requireCashier(actor);
 
         if (!draft(order) ||
-                session.cashierId() !=
+                session.getCashierId() !=
                         order.getCashierId()) {
 
             throw new SecurityException(
@@ -358,7 +395,7 @@ public final class POSService {
                 inventory.planConsumption(
                         order,
                         saleId,
-                        session.cashierId()
+                        session.getCashierId()
                 );
 
         // 6. Prepare sale items
@@ -400,11 +437,11 @@ public final class POSService {
 
         Sale sale = new Sale(
                 saleId,
-                session.cashierId(),
+                session.getCashierId(),
                 now,
                 order.getOrderId(),
                 order.getCustomerId(),
-                session.shiftId(),
+                session.getShiftId(),
                 lines,
                 paid
         );
@@ -416,10 +453,10 @@ public final class POSService {
                         receiptId,
                         sale,
                         order,
-                        session.cashierName(),
-                        session.store(),
-                        session.address(),
-                        session.currency()
+                        session.getCashierName(),
+                        session.getStore(),
+                        session.getAddress(),
+                        session.getCurrency()
                 );
 
         // 12. Confirm payment on order
@@ -481,11 +518,8 @@ public final class POSService {
 
         for (StockMovement move : movements) {
 
-            costs.merge(
-                    move.getSaleLineId(),
-                    move.getTotalCost(),
-                    BigDecimal::add
-            );
+            costs.put(move.getSaleLineId(),
+                    costs.getOrDefault(move.getSaleLineId(), BigDecimal.ZERO).add(move.getTotalCost()));
         }
 
         List<SaleItem> lines =
@@ -532,20 +566,19 @@ public final class POSService {
 
             // Retrieve selected variant
 
-            var variant =
+            DrinkVariant variant =
                     item.getSelectedVariant();
 
             // Convert selected options into text
 
-            String options =
-                    item.getOptions()
-                            .stream()
-                            .map(option ->
-                                    option.getOption().getName()
-                                            + " x"
-                                            + option.getQuantity())
-                            .collect(
-                                    Collectors.joining(", "));
+            List<String> optionNames = new ArrayList<>();
+
+            for (SelectedOption option : item.getOptions()) {
+                optionNames.add(option.getOption().getName()
+                        + " x" + option.getQuantity());
+            }
+
+            String options = String.join(", ", optionNames);
 
             int id = item.getLineId();
 

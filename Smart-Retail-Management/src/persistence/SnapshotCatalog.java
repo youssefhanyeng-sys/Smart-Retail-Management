@@ -9,7 +9,9 @@ import product.Product;
 import product.UnitProduct;
 import product.WeightedProduct;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** One instance per snapshot so menus sharing a variant or option still share its copy. */
@@ -25,9 +27,11 @@ final class SnapshotCatalog {
 
     Product copyProduct(Product source) {
         Product copy;
-        if (source instanceof MenuItem menu) {
+        if (source instanceof MenuItem) {
+            MenuItem menu = (MenuItem) source;
             copy = copyMenu(menu);
-        } else if (source instanceof WeightedProduct weighted) {
+        } else if (source instanceof WeightedProduct) {
+            WeightedProduct weighted = (WeightedProduct) source;
             copy = new WeightedProduct(source.getProductId(), source.getSku(), source.getName(),
                     source.getDescription(), source.getCategoryId(), source.getBasePrice(),
                     source.getImagePath(), source.getStockId(), weighted.getSellingUnit());
@@ -48,12 +52,19 @@ final class SnapshotCatalog {
                 source.getDescription(), source.getCategoryId(), source.getBasePrice(),
                 source.getImagePath(), source.getPreparationMinutes());
         for (DrinkVariant variant : source.getAllVariants()) {
-            copy.addVariant(variants.computeIfAbsent(variant, SnapshotCatalog::copyVariant));
+            if (!variants.containsKey(variant)) {
+                variants.put(variant, copyVariant(variant));
+            }
+            copy.addVariant(variants.get(variant));
         }
         for (OptionGroup group : source.getOptionGroups()) {
-            var choices = group.getOptions().stream()
-                    .map(option -> options.computeIfAbsent(option, SnapshotCatalog::copyOption))
-                    .toList();
+            List<DrinkOption> choices = new ArrayList<>();
+            for (DrinkOption option : group.getOptions()) {
+                if (!options.containsKey(option)) {
+                    options.put(option, copyOption(option));
+                }
+                choices.add(options.get(option));
+            }
             copy.addOptionGroup(new OptionGroup(group.getGroupId(), group.getGroupName(),
                     group.getMinSelections(), group.getMaxSelections(), group.isRequired(), choices));
         }

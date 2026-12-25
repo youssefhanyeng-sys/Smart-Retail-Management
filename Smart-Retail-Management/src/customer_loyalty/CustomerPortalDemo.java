@@ -1,13 +1,14 @@
 package customer_loyalty;
 
+import missing_values.InputValidator;
+import util.IdGenerator;
+
 import java.io.Console;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
-
-import missing_values.InputValidator;
-import util.IdGenerator;
 
 public final class CustomerPortalDemo {
 
@@ -28,16 +29,29 @@ public final class CustomerPortalDemo {
 
             try {
                 switch (InputValidator.readLine("Choose an option: ").strip()) {
-                    case "1" -> signUp(auth);
-                    case "2" -> logIn(auth);
-                    case "3" -> addCustomer(customers);
-                    case "4" -> listCustomers(customers);
-                    case "5" -> saveRecoveryCode(auth);
-                    case "6" -> resetPassword(auth);
-                    case "0" -> {
+                    case "1":
+                        signUp(auth);
+                        break;
+                    case "2":
+                        logIn(auth);
+                        break;
+                    case "3":
+                        addCustomer(customers);
+                        break;
+                    case "4":
+                        listCustomers(customers);
+                        break;
+                    case "5":
+                        saveRecoveryCode(auth);
+                        break;
+                    case "6":
+                        resetPassword(auth);
+                        break;
+                    case "0":
                         return;
-                    }
-                    default -> System.out.println("Choose an option from 0 to 6.");
+                    default:
+                        System.out.println("Choose an option from 0 to 6.");
+                        break;
                 }
             } catch (NoSuchElementException e) {
                 return;
@@ -120,9 +134,13 @@ public final class CustomerPortalDemo {
     }
 
     private static void listCustomers(CustomerManager customers) {
-        List<Customer> customerList = customers.listCustomers().stream()
-                .sorted(Comparator.comparingInt(Customer::getCustomerId))
-                .toList();
+        List<Customer> customerList = new ArrayList<>(customers.listCustomers());
+        customerList.sort(new Comparator<Customer>() {
+            @Override
+            public int compare(Customer first, Customer second) {
+                return Integer.compare(first.getCustomerId(), second.getCustomerId());
+            }
+        });
 
         if (customerList.isEmpty()) {
             System.out.println("No customers registered.");

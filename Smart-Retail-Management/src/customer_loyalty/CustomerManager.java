@@ -1,24 +1,23 @@
 package customer_loyalty;
 
-import persistence.AppState;
-import java.time.Clock;
-import java.util.Collection;
-
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-
 import missing_values.CustomerDuplicateChecker;
 import missing_values.Duplicating_anything;
-import missing_values.Missing_anything;
 import missing_values.InputType;
 import missing_values.InputValidator;
-import util.IdGenerator;
+import missing_values.Missing_anything;
+import persistence.AppState;
 import util.IdGenerator.Category;
+import util.IdGenerator;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Customer profiles. They are kept in the shop's AppState, so a registration made
@@ -168,7 +167,9 @@ public class CustomerManager {
             email = InputValidator.validate(InputType.EMAIL, email == null ? null : email.strip());
             CustomerDuplicateChecker.requireUnique(InputType.PHONE, phone, customers(), id);
             CustomerDuplicateChecker.requireUnique(InputType.EMAIL, email, customers(), id);
-        } catch (Missing_anything | Duplicating_anything invalid) {
+        } catch (Missing_anything invalid) {
+            throw new IllegalArgumentException(invalid.getMessage(), invalid);
+        } catch (Duplicating_anything invalid) {
             throw new IllegalArgumentException(invalid.getMessage(), invalid);
         }
         if (id == null) return registerCustomer(name, phone, email);
@@ -178,11 +179,23 @@ public class CustomerManager {
 
     public synchronized List<Customer> searchActive(String nameOrPhone) {
         String term = nameOrPhone.strip().toLowerCase(Locale.ROOT);
-        return customers().stream().filter(Customer::getActive)
-                .filter(c -> c.getFullName().toLowerCase(Locale.ROOT).contains(term)
-                        || c.getPhone().contains(term))
-                .sorted(java.util.Comparator.comparing(Customer::getFullName, String.CASE_INSENSITIVE_ORDER)
-                        .thenComparingInt(Customer::getCustomerId))
-                .toList();
+        List<Customer> sorted = new ArrayList<>();
+        for (Customer customer : customers()) {
+            if (customer.getActive() && (customer.getFullName().toLowerCase(Locale.ROOT).contains(term)
+                        || customer.getPhone().contains(term))) {
+                sorted.add(customer);
+            }
+        }
+        sorted.sort(new Comparator<Customer>() {
+            @Override
+            public int compare(Customer first, Customer second) {
+                int result = first.getFullName().compareToIgnoreCase(second.getFullName());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(first.getCustomerId(), second.getCustomerId());
+            }
+        });
+        return Collections.unmodifiableList(sorted);
     }
 }
