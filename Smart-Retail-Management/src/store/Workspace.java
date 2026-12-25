@@ -1,9 +1,12 @@
 package store;
 
+import Setup.CoffeeShop;
+import Setup.StoreSettings;
 import Shifts.Shift;
 import authentication_and_security.Employee;
 import authentication_and_security.Owner;
 import authentication_and_security.Permission;
+import authentication_and_security.PermissionCheck;
 import customer_loyalty.Customer;
 import customer_loyalty.CustomerManager;
 import customer_loyalty.LoyaltyService;
@@ -36,13 +39,14 @@ import util.IdGenerator;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiPredicate;
 
 /**
  * Every team service, wired to one AppState for one command.
@@ -84,16 +88,21 @@ final class Workspace {
         this.data = Objects.requireNonNull(data);
         this.actor = Objects.requireNonNull(actor);
         this.clock = Objects.requireNonNull(clock);
-        var shop = data.getCoffeeShop();
+        CoffeeShop shop = data.getCoffeeShop();
         if (shop == null || shop.getSettings() == null)
             throw new IllegalStateException("Store settings are missing.");
-        var settings = shop.getSettings();
+        StoreSettings settings = shop.getSettings();
         currency = settings.getCurrency();
         storeName = shop.getName() == null || shop.getName().isBlank() ? "Smart Coffee" : shop.getName();
         address = shop.getAddress() == null ? "" : shop.getAddress();
         ids = new IdGenerator(data.getIdCounters());
-        BiPredicate<Employee, Permission> allowed = (employee, permission) ->
-                (employee == actor || (employee != null && employee == approver)) && employee.hasPermission(permission);
+        PermissionCheck allowed = new PermissionCheck() {
+            @Override
+            public boolean isAllowed(Employee employee, Permission permission) {
+                boolean known = employee == actor || (employee != null && employee == approver);
+                return known && employee.hasPermission(permission);
+            }
+        };
 
         inventory = new InventoryManager(clock, ids, allowed);
         inventory.loadState(data.getStockItems(), data.getBatches(), data.getStockMovements(),
@@ -104,18 +113,33 @@ final class Workspace {
                 return inventory.canPrepare(drink, variant);
             }
         });
-        kitchen = new KitchenService(ids, this::authorizedId);
+        kitchen = new KitchenService(ids, new KitchenService.StaffAccess() {
+            @Override
+            public int authorizedId(Employee employee, Permission permission) {
+                return Workspace.this.authorizedId(employee, permission);
+            }
+        });
         discounts = new DiscountService(new DiscountService.Rules() {
             public int authorizedId(Employee employee, Permission permission) {
                 return Workspace.this.authorizedId(employee, permission);
             }
             public boolean hasPermission(int employeeId, Permission permission) {
-                return data.getEmployees().stream().anyMatch(e -> e.isActive()
-                        && LiveStore.parseId(e.getEmployeeId()) == employeeId && e.hasPermission(permission));
+                for (Employee employee : data.getEmployees()) {
+                    if (employee.isActive()
+                            && LiveStore.parseId(employee.getEmployeeId()) == employeeId
+                            && employee.hasPermission(permission)) {
+                        return true;
+                    }
+                }
+                return false;
             }
             public DiscountPolicy findPolicy(int policyId) {
-                return data.getDiscounts().stream().filter(p -> p.getPolicyId() == policyId)
-                        .findFirst().orElse(null);
+                for (DiscountPolicy discountPolicy : data.getDiscounts()) {
+                    if (discountPolicy.getPolicyId() == policyId) {
+                        return discountPolicy;
+                    }
+                }
+                return null;
             }
             public BigDecimal cashierLimit(Order order) {
                 return order.calculateSubtotal().multiply(settings.getMaxCashierDiscount());
@@ -138,7 +162,12 @@ final class Workspace {
                 return id;
             }
             public boolean activeCustomer(int customerId) {
-                return data.getCustomers().stream().anyMatch(c -> c.getCustomerId() == customerId && c.getActive());
+                for (Customer customer : data.getCustomers()) {
+                    if (customer.getCustomerId() == customerId && customer.getActive()) {
+                        return true;
+                    }
+                }
+                return false;
             }
             public LocalDateTime now() {
                 return LocalDateTime.now(clock);
@@ -147,7 +176,10 @@ final class Workspace {
         returns = new ReturnService(new ReturnService.Context() {
             public Sale findSale(int saleId) {
                 for (Transaction t : data.getTransactions())
-                    if (t instanceof Sale sale && sale.getTransactionId() == saleId) return sale;
+                    if (t instanceof Sale && ((Sale) t).getTransactionId() == saleId) {
+                        Sale sale = (Sale) t;
+                        return sale;
+                    }
                 return null;
             }
             public int authorizedId(Employee employee, Permission permission) {
@@ -175,8 +207,13 @@ final class Workspace {
                 return LocalDateTime.now(clock);
             }
         }, ids);
-        returns.loadHistory(data.getTransactions().stream()
-                .filter(Return.class::isInstance).map(Return.class::cast).toList());
+        List<Return> oldReturns = new ArrayList<>();
+        for (Transaction transaction : data.getTransactions()) {
+            if (transaction instanceof Return) {
+                oldReturns.add((Return) transaction);
+            }
+        }
+        returns.loadHistory(oldReturns);
         suppliers = new SupplierManager(data, allowed);
         purchases = new PurchaseService(data, clock, ids, allowed, inventory, suppliers);
         expenses = new ExpenseManager(data, ids, clock);
@@ -245,14 +282,25 @@ final class Workspace {
     /** The shop's active points reward (one point's money value), or null. */
     DiscountPolicy pointsReward() {
         java.time.LocalDate today = java.time.LocalDate.now(clock);
-        return data.getDiscounts().stream()
-                .filter(p -> p.isActive() && p.getType() == discount.DiscountType.LOYALTY_REWARD)
-                .filter(p -> !p.getValidFrom().isAfter(today) && !p.getValidTo().isBefore(today))
-                .findFirst().orElse(null);
+        for (DiscountPolicy discountPolicy : data.getDiscounts()) {
+            if (discountPolicy.isActive()
+                    && discountPolicy.getType() == discount.DiscountType.LOYALTY_REWARD
+                    && !discountPolicy.getValidFrom().isAfter(today)
+                    && !discountPolicy.getValidTo().isBefore(today)) {
+                return discountPolicy;
+            }
+        }
+        return null;
     }
 
     /** Active discount policies a cashier can pick today. */
     List<DiscountPolicy> activePolicies() {
-        return data.getDiscounts().stream().filter(DiscountPolicy::isActive).toList();
+        List<DiscountPolicy> result = new ArrayList<>();
+        for (DiscountPolicy discountPolicy : data.getDiscounts()) {
+            if (discountPolicy.isActive()) {
+                result.add(discountPolicy);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 }

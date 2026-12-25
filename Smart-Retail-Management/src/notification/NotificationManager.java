@@ -9,7 +9,6 @@ public class NotificationManager {
 
     private final List<Notification> notifications = new ArrayList<>();
 
-
     public void addNotification(Notification notification) {
 
         if (notification == null) {
@@ -31,23 +30,25 @@ public class NotificationManager {
         notifications.add(notification);
     }
 
-
     public List<Notification> getAllNotifications() {
 
         List<Notification> result = new ArrayList<>(notifications);
 
         result.sort(
-                Comparator.comparing(
-                        (Notification n) -> n.getPriority().ordinal()
-                ).reversed().thenComparing(
-                        Notification::getCreatedAt,
-                        Comparator.reverseOrder()
-                )
+                new Comparator<Notification>() {
+                    @Override
+                    public int compare(Notification first, Notification second) {
+                        int result = Integer.compare(second.getPriority().ordinal(), first.getPriority().ordinal());
+                        if (result != 0) {
+                            return result;
+                        }
+                        return second.getCreatedAt().compareTo(first.getCreatedAt());
+                    }
+                }
         );
 
         return result;
     }
-
 
     public List<Notification> getNotificationsByPriority(
             NotificationPriority priority) {
@@ -61,15 +62,16 @@ public class NotificationManager {
         }
 
         result.sort(
-                Comparator.comparing(
-                        Notification::getCreatedAt,
-                        Comparator.reverseOrder()
-                )
+                new Comparator<Notification>() {
+                    @Override
+                    public int compare(Notification first, Notification second) {
+                        return second.getCreatedAt().compareTo(first.getCreatedAt());
+                    }
+                }
         );
 
         return result;
     }
-
 
     public List<Notification> getUnreadNotifications() {
 
@@ -84,7 +86,6 @@ public class NotificationManager {
         return result;
     }
 
-
     public int getUnreadCount() {
 
         int count = 0;
@@ -98,7 +99,6 @@ public class NotificationManager {
         return count;
     }
 
-
     public boolean markNotificationAsRead(String notificationId) {
 
         for (Notification notification : notifications) {
@@ -111,13 +111,18 @@ public class NotificationManager {
         return false;
     }
 
-
     public boolean removeNotification(String notificationId) {
 
-        return notifications.removeIf(
-                notification ->
-                        notification.getNotificationId().equals(notificationId)
-        );
+        boolean removed = false;
+
+        for (int i = notifications.size() - 1; i >= 0; i--) {
+            if (notifications.get(i).getNotificationId().equals(notificationId)) {
+                notifications.remove(i);
+                removed = true;
+            }
+        }
+
+        return removed;
     }
 
     public boolean markAsRead(String notificationId) {

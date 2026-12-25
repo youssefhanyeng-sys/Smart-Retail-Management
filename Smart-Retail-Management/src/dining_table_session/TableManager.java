@@ -55,8 +55,8 @@ public class TableManager {
         content.append("SMART_COFFEE_TABLES\t1\t")
                 .append(clock.millis()).append('\t')
                 .append(live ? "LIVE" : "CHECKING").append('\n');
-        var sorted = new TreeMap<>(tables);
-        for (var entry : sorted.entrySet()) {
+        TreeMap<Integer, CameraStatus> sorted = new TreeMap<>(tables);
+        for (Map.Entry<Integer, CameraStatus> entry : sorted.entrySet()) {
             if (entry.getKey() == null || entry.getKey() <= 0 || entry.getValue() == null) continue;
             content.append(entry.getKey()).append('\t').append(entry.getValue().name()).append('\n');
         }
@@ -80,49 +80,92 @@ public class TableManager {
         AVAILABLE, OCCUPIED, CHECKING
     }
 
-    public record Availability(Map<Integer, CameraStatus> tables, boolean live) {
-        public Availability {
-            var sorted = new TreeMap<>(tables);
+    public static class Availability {
+        private final Map<Integer, CameraStatus> tables;
+        private final boolean live;
+
+        public Availability(Map<Integer, CameraStatus> tables, boolean live) {
+            TreeMap<Integer, CameraStatus> sorted = new TreeMap<>(tables);
             if (!live) {
-                sorted.replaceAll((number, status) -> CameraStatus.CHECKING);
+                for (Integer number : tables.keySet()) {
+                    sorted.put(number, CameraStatus.CHECKING);
+                }
             }
             tables = Collections.unmodifiableMap(sorted);
+            this.tables = tables;
+            this.live = live;
+        }
+
+        public Map<Integer, CameraStatus> getTables() {
+            return tables;
+        }
+
+        public boolean isLive() {
+            return live;
         }
 
         public long availableCount() {
-            return tables.values().stream().filter(status -> status == CameraStatus.AVAILABLE).count();
+            long count = 0;
+            for (CameraStatus status : tables.values()) {
+                if (status == CameraStatus.AVAILABLE) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        @Override
+        public boolean equals(Object object) {
+            if (!(object instanceof Availability)) {
+                return false;
+            }
+            Availability other = (Availability) object;
+            return Objects.equals(tables, other.tables)
+                    && live == other.live;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(tables, live);
         }
     }
 
     public Availability getAvailability() {
-        try (BufferedReader reader = Files.newBufferedReader(cameraFile)) {
-            String firstLine = reader.readLine();
-            String[] header = firstLine == null ? new String[0] : firstLine.split("\t", -1);
-            if (header.length != 4 || !header[0].equals("SMART_COFFEE_TABLES") || !header[1].equals("1")
-                    || (!header[3].equals("LIVE") && !header[3].equals("CHECKING"))) {
-                return new Availability(Map.of(), false);
-            }
-
-            long timestamp = Long.parseLong(header[2]);
-            long now = clock.millis();
-            boolean live = header[3].equals("LIVE")
-                    && timestamp >= now - MAX_SNAPSHOT_AGE_MS && timestamp <= now + MAX_FUTURE_SKEW_MS;
-            Map<Integer, CameraStatus> tables = new TreeMap<>();
-
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] fields = line.split("\t", -1);
-                if (fields.length != 2) {
+        try {
+            BufferedReader reader = Files.newBufferedReader(cameraFile);
+            try {
+                String firstLine = reader.readLine();
+                String[] header = firstLine == null ? new String[0] : firstLine.split("\t", -1);
+                if (header.length != 4 || !header[0].equals("SMART_COFFEE_TABLES") || !header[1].equals("1")
+                        || (!header[3].equals("LIVE") && !header[3].equals("CHECKING"))) {
                     return new Availability(Map.of(), false);
                 }
-                int number = Integer.parseInt(fields[0]);
-                if (number <= 0 || tables.putIfAbsent(number, CameraStatus.valueOf(fields[1])) != null) {
-                    return new Availability(Map.of(), false);
-                }
-            }
 
-            return new Availability(tables, live);
-        } catch (IOException | IllegalArgumentException e) {
+                long timestamp = Long.parseLong(header[2]);
+                long now = clock.millis();
+                boolean live = header[3].equals("LIVE")
+                        && timestamp >= now - MAX_SNAPSHOT_AGE_MS && timestamp <= now + MAX_FUTURE_SKEW_MS;
+                Map<Integer, CameraStatus> tables = new TreeMap<>();
+
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String[] fields = line.split("\t", -1);
+                    if (fields.length != 2) {
+                        return new Availability(Map.of(), false);
+                    }
+                    int number = Integer.parseInt(fields[0]);
+                    if (number <= 0 || tables.putIfAbsent(number, CameraStatus.valueOf(fields[1])) != null) {
+                        return new Availability(Map.of(), false);
+                    }
+                }
+
+                return new Availability(tables, live);
+            } finally {
+                reader.close();
+            }
+        } catch (IOException e) {
+            return new Availability(Map.of(), false);
+        } catch (IllegalArgumentException e) {
             return new Availability(Map.of(), false);
         }
     }

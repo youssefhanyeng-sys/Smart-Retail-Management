@@ -13,7 +13,7 @@ public class ConsoleUI {
     public static void start(StoreSetup setup) throws IOException {
         try {
             if (setup.isFirstRun() && !configure(setup)) return;
-            var settings = setup.currentSettings();
+            StoreSettings settings = setup.currentSettings();
             if (settings == null) {
                 System.out.println("Existing snapshot has no store settings. Setup skipped to protect saved data.");
                 return;
@@ -42,7 +42,9 @@ public class ConsoleUI {
                 return true;
             } catch (StoreSetup.InvalidSetting invalid) {
                 System.out.println(invalid.getMessage() + " Nothing was saved; enter the settings again.");
-            } catch (IllegalArgumentException | ArithmeticException invalid) {
+            } catch (IllegalArgumentException invalid) {
+                System.out.println("Invalid store settings. Nothing was saved; enter the settings again.");
+            } catch (ArithmeticException invalid) {
                 System.out.println("Invalid store settings. Nothing was saved; enter the settings again.");
             }
         }
@@ -56,9 +58,15 @@ public class ConsoleUI {
     private static boolean yes(String prompt) {
         while (true) {
             switch (read(prompt).toLowerCase(Locale.ROOT)) {
-                case "y", "yes" -> { return true; }
-                case "n", "no" -> { return false; }
-                default -> System.out.println("Enter y or n.");
+                case "y":
+                case "yes":
+                    return true;
+                case "n":
+                case "no":
+                    return false;
+                default:
+                    System.out.println("Enter y or n.");
+                    break;
             }
         }
     }

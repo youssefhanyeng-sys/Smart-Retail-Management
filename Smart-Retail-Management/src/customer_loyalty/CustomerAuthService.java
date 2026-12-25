@@ -5,6 +5,7 @@ import authentication_and_security.RecoveryCode;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -49,7 +50,12 @@ public final class CustomerAuthService {
         }
 
         Instant now = Instant.now();
-        pendingSignups.values().removeIf(signup -> !now.isBefore(signup.expiresAt));
+        Iterator<PendingSignup> waiting = pendingSignups.values().iterator();
+        while (waiting.hasNext()) {
+            if (!now.isBefore(waiting.next().expiresAt)) {
+                waiting.remove();
+            }
+        }
 
         smsVerification.sendCode(cleanPhone);
         pendingSignups.put(

@@ -68,15 +68,16 @@ public final class StockDemand {
         // 2) per-serving requirement = base recipe + signed adjustments (all added first)
         Map<String, BigDecimal> perServing = new LinkedHashMap<>();
         for (RecipeItem ri : variant.getRecipe().getIngredients()) {
-            perServing.merge(ri.getStockId(), ri.getRequiredQuantity(), BigDecimal::add);
+            perServing.put(ri.getStockId(),
+                    perServing.getOrDefault(ri.getStockId(), BigDecimal.ZERO).add(ri.getRequiredQuantity()));
         }
         for (Map.Entry<String, Integer> e : selected.entrySet()) {
             int count = e.getValue() == null ? 0 : e.getValue();
             if (count == 0) continue;
             for (RecipeAdjustment adj : optionById.get(e.getKey()).getAdjustments()) {
-                perServing.merge(adj.getStockId(),
-                        adj.getQuantityDelta().multiply(BigDecimal.valueOf(count)),
-                        BigDecimal::add);
+                perServing.put(adj.getStockId(),
+                        perServing.getOrDefault(adj.getStockId(), BigDecimal.ZERO)
+                                .add(adj.getQuantityDelta().multiply(BigDecimal.valueOf(count))));
             }
         }
         for (Map.Entry<String, BigDecimal> e : perServing.entrySet()) {
@@ -111,7 +112,7 @@ public final class StockDemand {
         if (product.getStockId() == null) {
             throw new IllegalArgumentException("Product has no linked stock item");
         }
-        BigDecimal base = (product instanceof WeightedProduct w) ? w.toBaseQuantity(quantity) : quantity;
+        BigDecimal base = (product instanceof WeightedProduct) ? ((WeightedProduct) product).toBaseQuantity(quantity) : quantity;
         add(product.getStockId(), base);
     }
 
@@ -122,7 +123,7 @@ public final class StockDemand {
         if (quantity == null || quantity.signum() <= 0) {
             throw new IllegalArgumentException("Quantity must be positive");
         }
-        required.merge(stockId, quantity, BigDecimal::add);
+        required.put(stockId, required.getOrDefault(stockId, BigDecimal.ZERO).add(quantity));
     }
 
     public Map<String, BigDecimal> asMap() {

@@ -72,9 +72,9 @@ public final class ReportsWindowTest {
                 reports.choosePeriod(1);
                 reports.runReport();
                 var report = reports.currentReport();
-                check(report != null && report.salesCount() > 0, "Last 7 days has sales");
+                check(report != null && report.getSalesCount() > 0, "Last 7 days has sales");
                 check(reports.chart.days().size() == 7, "Seven bars");
-                BigDecimal bars = reports.chart.days().stream().map(Accounts.DaySales::netSales)
+                BigDecimal bars = reports.chart.days().stream().map(Accounts.DaySales::getNetSales)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 check(bars.compareTo(report.netSales()) == 0, "Bars add up to net sales " + bars + " vs " + report.netSales());
                 check(reports.statement.getText().contains("Profit and loss"), "Statement shown");
@@ -83,7 +83,7 @@ public final class ReportsWindowTest {
                 reports.choosePeriod(3);
                 reports.runReport();
                 int before = reports.expenses.getRowCount();
-                BigDecimal costs = reports.currentReport().expenseTotal();
+                BigDecimal costs = reports.currentReport().getExpenseTotal();
                 reports.category.setSelectedItem(Expense.Category.OTHER);
                 reports.description.setText("Coffee filters");
                 reports.amount.setText("150");
@@ -92,7 +92,7 @@ public final class ReportsWindowTest {
                 reports.recordExpense();
                 check(reports.status.getText().equals("Expense recorded."), "Saved: " + reports.status.getText());
                 check(reports.expenses.getRowCount() == before + 1, "Expense listed");
-                check(reports.currentReport().expenseTotal().subtract(costs).compareTo(new BigDecimal("150")) == 0,
+                check(reports.currentReport().getExpenseTotal().subtract(costs).compareTo(new BigDecimal("150")) == 0,
                         "Report includes the expense");
                 reports.amount.setText("abc");
                 reports.description.setText("Bad");

@@ -1,18 +1,15 @@
 package persistence;
 
-import expense_transaction_queries.Expense;
-import inventory.MovementType;
-import inventory.StockAdjustment;
-import transaction.purchase.Purchase;
-import transaction.purchase.PurchaseItem;
-
 import Shifts.AuditLog;
-import authentication_and_security.EmployeeRecord;
 import Shifts.Shift;
+import authentication_and_security.EmployeeRecord;
 import customer_loyalty.*;
 import discount.DiscountPolicy;
 import discount.DiscountType;
+import expense_transaction_queries.Expense;
 import inventory.*;
+import inventory.MovementType;
+import inventory.StockAdjustment;
 import kitchen.KitchenTicket;
 import order.*;
 import payment.PaymentResult;
@@ -21,13 +18,18 @@ import persistence.SnapshotTables.Row;
 import product.*;
 import receipt.Receipt;
 import supplier.Supplier;
+import transaction.purchase.Purchase;
+import transaction.purchase.PurchaseItem;
 import transaction.returns.Return;
 import transaction.returns.ReturnItem;
 import transaction.sale.Sale;
 import transaction.sale.SaleItem;
 import util.IdGenerator;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.*;
+
 import static persistence.SnapshotTables.Table.*;
 
 /** Rebuild a fresh object graph in dependency order. No service commands run during loading. */
@@ -81,10 +83,17 @@ final class SnapshotReader {
             int value = r.number("value");
             if (key.isBlank() || value < 0) throw new IllegalArgumentException("Invalid counter");
             switch (r.text("kind")) {
-                case "id" -> ids.put(IdGenerator.Category.valueOf(key), value);
-                case "order" -> orders.put(key, value);
-                case "receipt" -> receipts.put(key, value);
-                default -> throw new IllegalArgumentException("Unknown counter");
+                case "id":
+                    ids.put(IdGenerator.Category.valueOf(key), value);
+                    break;
+                case "order":
+                    orders.put(key, value);
+                    break;
+                case "receipt":
+                    receipts.put(key, value);
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown counter");
             }
         }
         return AppState.restoreCounters(version, ids, orders, receipts);
@@ -99,7 +108,7 @@ final class SnapshotReader {
         for (Row r : tables.rows(STOCK_BATCHES)) {
             StockBatch batch = new StockBatch(r.text("batchId"), r.text("stockId"), r.text("purchaseId"),
                     r.decimal("initialQuantity"), r.decimal("unitCost"), r.date("receivedDate"), r.date("expiryDate"));
-            var used = batch.getInitialQuantity().subtract(r.decimal("remainingQuantity"));
+            BigDecimal used = batch.getInitialQuantity().subtract(r.decimal("remainingQuantity"));
             if (used.signum() != 0) batch.deduct(used);
             state.addBatch(batch);
         }
@@ -123,7 +132,7 @@ final class SnapshotReader {
             if (!r.flag("active")) category.deactivate();
             state.addCategory(category);
         }
-        var ingredients = tables.index(RECIPE_ITEMS, 1);
+        Map<List<String>, List<Row>> ingredients = tables.index(RECIPE_ITEMS, 1);
         for (Row r : tables.rows(RECIPES)) {
             String id = r.text("recipeId");
             state.addRecipe(recipe(id, r.text("name"), ingredients.getOrDefault(List.of(id), List.of())));
@@ -134,16 +143,24 @@ final class SnapshotReader {
             String name = r.text("name");
             String description = r.text("description");
             String category = r.text("categoryId");
-            var price = r.decimal("basePrice");
+            BigDecimal price = r.decimal("basePrice");
             String image = r.text("imagePath");
-            Product product = switch (r.text("type")) {
-                case "MenuItem" -> new MenuItem(id, sku, name, description, category, price, image,
+            Product product;
+            switch (r.text("type")) {
+                case "MenuItem":
+                    product = new MenuItem(id, sku, name, description, category, price, image,
                         r.number("preparationMinutes"));
-                case "UnitProduct" -> new UnitProduct(id, sku, name, description, category, price, image, r.text("stockId"));
-                case "WeightedProduct" -> new WeightedProduct(id, sku, name, description, category, price,
+                    break;
+                case "UnitProduct":
+                    product = new UnitProduct(id, sku, name, description, category, price, image, r.text("stockId"));
+                    break;
+                case "WeightedProduct":
+                    product = new WeightedProduct(id, sku, name, description, category, price,
                         image, r.text("stockId"), MeasurementUnit.valueOf(r.text("sellingUnit")));
-                default -> throw new IllegalArgumentException("Unknown product type");
-            };
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown product type");
+            }
             if (!r.flag("active")) product.deactivate();
             product.setAvailability(r.flag("available"));
             products.put(id, product);
@@ -159,26 +176,28 @@ final class SnapshotReader {
     }
 
     private void readMenu() {
-        var ingredients = tables.index(VARIANT_ITEMS, 2);
+        Map<List<String>, List<Row>> ingredients = tables.index(VARIANT_ITEMS, 2);
         for (Row r : tables.rows(VARIANTS)) {
             String product = r.text("productId");
             String variant = r.text("variantId");
-            var items = ingredients.getOrDefault(List.of(product, variant), List.of());
-            var v = new DrinkVariant(variant, r.text("sizeName"), r.decimal("price"),
+            List<Row> items = ingredients.getOrDefault(List.of(product, variant), List.of());
+            DrinkVariant v = new DrinkVariant(variant, r.text("sizeName"), r.decimal("price"),
                     recipe(r.text("recipeId"), r.text("recipeName"), items));
             if (!r.flag("available")) v.deactivate();
             ((MenuItem) products.get(product)).addVariant(v);
         }
-        var choices = tables.index(OPTIONS, 2);
-        var changes = tables.index(ADJUSTMENTS, 3);
+        Map<List<String>, List<Row>> choices = tables.index(OPTIONS, 2);
+        Map<List<String>, List<Row>> changes = tables.index(ADJUSTMENTS, 3);
         for (Row group : tables.rows(OPTION_GROUPS)) {
             String product = group.text("productId");
             String id = group.text("groupId");
             List<DrinkOption> members = new ArrayList<>();
             for (Row r : choices.getOrDefault(List.of(product, id), List.of())) {
                 String option = r.text("optionId");
-                var deltas = changes.getOrDefault(List.of(product, id, option), List.of()).stream()
-                        .map(a -> new RecipeAdjustment(a.text("stockId"), a.decimal("quantityDelta"))).toList();
+                List<RecipeAdjustment> deltas = new ArrayList<>();
+                for (Row row : changes.getOrDefault(List.of(product, id, option), List.of())) {
+                    deltas.add(new RecipeAdjustment(row.text("stockId"), row.decimal("quantityDelta")));
+                }
                 DrinkOption choice = new DrinkOption(option, r.text("name"), r.decimal("extraPrice"),
                         r.number("maxSelection"), deltas);
                 choice.setAvailable(r.flag("available"));
@@ -213,17 +232,19 @@ final class SnapshotReader {
                     DiscountType.valueOf(r.text("type")), r.decimal("discountValue"), r.decimal("minimumOrder"),
                     r.date("validFrom"), r.date("validTo"), r.flag("requiresApproval"), r.flag("active")));
         }
-        var lines = tables.index(ORDER_ITEMS, 1);
-        var choices = tables.index(SELECTED_OPTIONS, 2);
+        Map<List<String>, List<Row>> lines = tables.index(ORDER_ITEMS, 1);
+        Map<List<String>, List<Row>> choices = tables.index(SELECTED_OPTIONS, 2);
         for (Row r : tables.rows(ORDERS)) {
             String id = r.text("orderId");
             List<OrderItem> items = new ArrayList<>();
             for (Row line : lines.getOrDefault(List.of(id), List.of())) {
                 String product = line.text("productId");
-                var key = List.of(id, line.text("lineId"));
-                var selected = choices.getOrDefault(key, List.of()).stream()
-                        .map(c -> SelectedOption.restore(options.get(List.of(product, c.text("optionId"))),
-                                c.number("quantity"))).toList();
+                List<String> key = List.of(id, line.text("lineId"));
+                List<SelectedOption> selected = new ArrayList<>();
+                for (Row row : choices.getOrDefault(key, List.of())) {
+                    selected.add(SelectedOption.restore(options.get(List.of(product, row.text("optionId"))),
+                            row.number("quantity")));
+                }
                 items.add(new OrderItem(line.number("lineId"), products.get(product), line.decimal("quantity"),
                         line.text("specialInstructions"), line.decimal("priceSnapshot"), line.text("variantId"), selected));
             }
@@ -243,81 +264,99 @@ final class SnapshotReader {
     }
 
     private static Row one(Map<List<String>, List<Row>> index, List<String> key) {
-        var rows = index.get(key);
+        List<Row> rows = index.get(key);
         if (rows == null || rows.size() != 1) throw new IllegalArgumentException("Invalid transaction link " + key);
         return rows.get(0);
     }
 
     private void readTransactions(AppState state) {
-        var payments = tables.index(PAYMENTS, 1);
-        var sales = tables.index(SALES, 1);
-        var returns = tables.index(RETURNS, 1);
-        var saleLines = tables.index(SALE_ITEMS, 1);
-        var returnLines = tables.index(RETURN_ITEMS, 1);
-        var purchases = tables.index(PURCHASES, 1);
-        var purchaseLines = tables.index(PURCHASE_ITEMS, 1);
-        var adjustments = tables.index(STOCK_ADJUSTMENTS, 1);
-        var expenses = tables.index(EXPENSES, 1);
+        Map<List<String>, List<Row>> payments = tables.index(PAYMENTS, 1);
+        Map<List<String>, List<Row>> sales = tables.index(SALES, 1);
+        Map<List<String>, List<Row>> returns = tables.index(RETURNS, 1);
+        Map<List<String>, List<Row>> saleLines = tables.index(SALE_ITEMS, 1);
+        Map<List<String>, List<Row>> returnLines = tables.index(RETURN_ITEMS, 1);
+        Map<List<String>, List<Row>> purchases = tables.index(PURCHASES, 1);
+        Map<List<String>, List<Row>> purchaseLines = tables.index(PURCHASE_ITEMS, 1);
+        Map<List<String>, List<Row>> adjustments = tables.index(STOCK_ADJUSTMENTS, 1);
+        Map<List<String>, List<Row>> expenses = tables.index(EXPENSES, 1);
         Map<Integer, Sale> byId = new HashMap<>();
         for (Row r : tables.rows(TRANSACTIONS)) {
-            var key = List.of(r.text("transactionId"));
+            List<String> key = List.of(r.text("transactionId"));
             int id = r.number("transactionId");
             int employee = r.number("employeeId");
-            var time = r.time("timestamp");
+            LocalDateTime time = r.time("timestamp");
             switch (r.text("type")) {
-                case "PURCHASE" -> {
+                case "PURCHASE": {
                     Row h = one(purchases, key);
                     List<Row> rows = new ArrayList<>(purchaseLines.getOrDefault(key, List.of()));
-                    rows.sort(java.util.Comparator.comparingInt(l -> l.number("position")));
-                    var lines = rows.stream().map(l -> new PurchaseItem(l.text("stockId"), l.decimal("quantity"),
-                            l.decimal("unitCost"), l.date("expiryDate"))).toList();
+                    rows.sort(new Comparator<Row>() {
+                        @Override
+                        public int compare(Row first, Row second) {
+                            return Integer.compare(first.number("position"), second.number("position"));
+                        }
+                    });
+                    List<PurchaseItem> lines = new ArrayList<>();
+                    for (Row row : rows) {
+                        lines.add(new PurchaseItem(row.text("stockId"), row.decimal("quantity"),
+                                row.decimal("unitCost"), row.date("expiryDate")));
+                    }
                     state.addTransaction(new Purchase(id, employee, time, h.text("supplierId"),
                             h.text("invoiceNumber"), h.date("receivedDate"), lines, h.decimal("amountPaid"),
                             h.text("paymentReference"), h.text("shiftId")));
                     continue;
                 }
-                case "STOCK_ADJUSTMENT" -> {
+                case "STOCK_ADJUSTMENT": {
                     Row a = one(adjustments, key);
                     state.addTransaction(new StockAdjustment(id, employee, time, a.text("stockId"),
                             a.text("batchId"), a.decimal("quantityChange"), a.text("reason"),
                             MovementType.valueOf(a.text("movementType")), a.decimal("recordedCost")));
                     continue;
                 }
-                case "EXPENSE" -> {
+                case "EXPENSE": {
                     Row e = one(expenses, key);
                     state.addTransaction(new Expense(id, employee, time,
                             Expense.Category.valueOf(e.text("category")), e.text("description"),
                             e.decimal("amount"), e.date("date"), e.text("paymentReference")));
                     continue;
                 }
-                default -> { }
+                default:
+                    break;
             }
             Row p = one(payments, key);
-            var payment = new PaymentResult(p.text("paymentId"), p.text("paymentMethod"),
+            PaymentResult payment = new PaymentResult(p.text("paymentId"), p.text("paymentMethod"),
                     PaymentStatus.valueOf(p.text("status")), p.decimal("requestedAmount"),
                     p.decimal("receivedAmount"), p.decimal("change"), p.text("externalReference"), p.time("timestamp"));
             switch (r.text("type")) {
-                case "SALE" -> {
+                case "SALE": {
                     Row s = one(sales, key);
-                    var lines = saleLines.getOrDefault(key, List.of()).stream().map(l -> SaleItem.restore(
-                            l.number("saleLineId"), l.number("productId"), l.text("productName"),
-                            l.text("variantDescription"), l.text("selectedOptions"), l.decimal("quantity"),
-                            l.decimal("originalUnitPrice"), l.decimal("allocatedDiscount"), l.decimal("allocatedTax"),
-                            l.decimal("recordedCost"), l.decimal("netAmount"))).toList();
+                    List<SaleItem> lines = new ArrayList<>();
+                    for (Row row : saleLines.getOrDefault(key, List.of())) {
+                        lines.add(SaleItem.restore(
+                                row.number("saleLineId"), row.number("productId"), row.text("productName"),
+                                row.text("variantDescription"), row.text("selectedOptions"), row.decimal("quantity"),
+                                row.decimal("originalUnitPrice"), row.decimal("allocatedDiscount"), row.decimal("allocatedTax"),
+                                row.decimal("recordedCost"), row.decimal("netAmount")));
+                    }
                     Sale sale = new Sale(id, employee, time, s.number("orderId"), s.number("customerId"),
                             s.number("shiftId"), lines, payment);
                     byId.put(id, sale);
                     state.addTransaction(sale);
+                    break;
                 }
-                case "RETURN" -> {
+                case "RETURN": {
                     Row s = one(returns, key);
-                    var lines = returnLines.getOrDefault(key, List.of()).stream().map(l -> new ReturnItem(
-                            l.number("originalSaleLineId"), l.decimal("returnedQuantity"),
-                            l.decimal("refundAmountBeforeTax"), l.decimal("reversedTax"), l.flag("restock"))).toList();
+                    List<ReturnItem> lines = new ArrayList<>();
+                    for (Row row : returnLines.getOrDefault(key, List.of())) {
+                        lines.add(new ReturnItem(
+                                row.number("originalSaleLineId"), row.decimal("returnedQuantity"),
+                                row.decimal("refundAmountBeforeTax"), row.decimal("reversedTax"), row.flag("restock")));
+                    }
                     state.addTransaction(new Return(id, employee, time, s.number("originalSaleId"),
                             s.number("approverId"), s.text("reason"), s.number("shiftId"), lines, payment));
+                    break;
                 }
-                default -> throw new IllegalArgumentException("Unsupported transaction type");
+                default:
+                    throw new IllegalArgumentException("Unsupported transaction type");
             }
         }
         for (Row r : tables.rows(RECEIPTS)) {

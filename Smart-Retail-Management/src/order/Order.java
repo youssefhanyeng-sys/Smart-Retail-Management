@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -156,7 +157,7 @@ public class Order {
         order.setCustomerId(customer);
         order.setTableSessionId(session);
         order.setCustomerNotes(notes);
-        var seen = new java.util.HashSet<Integer>();
+        HashSet<Integer> seen = new java.util.HashSet<Integer>();
         for (OrderItem line : lines) {
             if (!seen.add(line.getLineId())) throw new IllegalArgumentException("Duplicate order line");
             order.items.add(new OrderItem(line));

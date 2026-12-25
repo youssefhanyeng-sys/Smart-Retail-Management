@@ -4,10 +4,13 @@ import authentication_and_security.StaffAdministration.Role;
 import discount.DiscountPolicy;
 import discount.DiscountType;
 import inventory.MeasurementUnit;
+import kitchen.KitchenService;
 import persistence.AppState;
 import persistence.DataStore;
 import persistence.FileDataStore;
 import persistence.StateCoordinator;
+import product.DrinkVariant;
+import product.Product;
 import ui.StoreSetup;
 import util.IdGenerator;
 
@@ -26,12 +29,12 @@ import java.util.List;
  */
 public final class SampleData {
     /** Printed when the demo starts so testers know how to sign in. */
-    public static final String SIGN_IN_HELP = """
-            Sample sign-ins (password for all: demo1234):
-              owner    - Owner, can do everything
-              manager  - Manager, approves discounts and refunds
-              cashier  - Cashier, sells and refunds with approval
-              barista  - Barista, kitchen board""";
+    public static final String SIGN_IN_HELP =
+            "Sample sign-ins (password for all: demo1234):\n"
+            + "  owner    - Owner, can do everything\n"
+            + "  manager  - Manager, approves discounts and refunds\n"
+            + "  cashier  - Cashier, sells and refunds with approval\n"
+            + "  barista  - Barista, kitchen board";
 
     public static final String PASSWORD = "demo1234";
 
@@ -74,50 +77,54 @@ public final class SampleData {
         office.addStaff(owner, Role.BARISTA, "Bassel Barista", "01000000004", "barista@example.invalid",
                 "barista", PASSWORD.toCharArray());
 
-        var beans = office.addStockItem(owner, "Coffee beans", MeasurementUnit.GRAM, d("500"), d("3000"), false);
-        var milk = office.addStockItem(owner, "Milk", MeasurementUnit.MILLILITER, d("2000"), d("10000"), true);
-        var syrup = office.addStockItem(owner, "Vanilla syrup", MeasurementUnit.MILLILITER, d("200"), d("1000"), false);
-        var croissants = office.addStockItem(owner, "Croissants", MeasurementUnit.PIECE, d("5"), d("30"), true);
-        var water = office.addStockItem(owner, "Water bottles", MeasurementUnit.PIECE, d("10"), d("48"), false);
+        BackOffice.StockView beans = office.addStockItem(owner, "Coffee beans", MeasurementUnit.GRAM, d("500"), d("3000"), false);
+        BackOffice.StockView milk = office.addStockItem(owner, "Milk", MeasurementUnit.MILLILITER, d("2000"), d("10000"), true);
+        BackOffice.StockView syrup = office.addStockItem(owner, "Vanilla syrup", MeasurementUnit.MILLILITER, d("200"), d("1000"), false);
+        BackOffice.StockView croissants = office.addStockItem(owner, "Croissants", MeasurementUnit.PIECE, d("5"), d("30"), true);
+        BackOffice.StockView water = office.addStockItem(owner, "Water bottles", MeasurementUnit.PIECE, d("10"), d("48"), false);
 
-        var supplier = office.addSupplier(owner, "Delta Coffee Supplies", "Hany Adel", "0223334444",
+        BackOffice.SupplierView supplier = office.addSupplier(owner, "Delta Coffee Supplies", "Hany Adel", "0223334444",
                 "orders@example.invalid", "Industrial Zone, Giza");
         LocalDate today = LocalDate.now(clock);
-        office.receiveDelivery(owner, supplier.id(), "INV-1001", List.of(
-                new BackOffice.DeliveryLine(beans.id(), d("3000"), d("0.60"), null),
-                new BackOffice.DeliveryLine(milk.id(), d("10000"), d("0.04"), today.plusDays(7)),
-                new BackOffice.DeliveryLine(syrup.id(), d("1000"), d("0.25"), null),
-                new BackOffice.DeliveryLine(croissants.id(), d("30"), d("12"), today.plusDays(2)),
-                new BackOffice.DeliveryLine(water.id(), d("48"), d("4"), null)), null, "Bank transfer");
+        office.receiveDelivery(owner, supplier.getId(), "INV-1001", List.of(
+                new BackOffice.DeliveryLine(beans.getId(), d("3000"), d("0.60"), null),
+                new BackOffice.DeliveryLine(milk.getId(), d("10000"), d("0.04"), today.plusDays(7)),
+                new BackOffice.DeliveryLine(syrup.getId(), d("1000"), d("0.25"), null),
+                new BackOffice.DeliveryLine(croissants.getId(), d("30"), d("12"), today.plusDays(2)),
+                new BackOffice.DeliveryLine(water.getId(), d("48"), d("4"), null)), null, "Bank transfer");
 
         office.addStarterCategories(owner);
-        String drinks = office.categories(owner).stream().filter(c -> c.name().equalsIgnoreCase("Hot drinks"))
-                .findFirst().orElse(office.categories(owner).getFirst()).id();
-        String food = office.categories(owner).stream().filter(c -> c.name().equalsIgnoreCase("Pastries"))
-                .findFirst().orElse(office.categories(owner).getLast()).id();
+        List<BackOffice.CategoryView> categories = office.categories(owner);
+        String drinks = categories.get(0).getId();
+        String food = categories.get(categories.size() - 1).getId();
+        for (BackOffice.CategoryView category : categories) {
+            if (category.getName().equalsIgnoreCase("Hot drinks")) drinks = category.getId();
+            if (category.getName().equalsIgnoreCase("Pastries")) food = category.getId();
+        }
 
         office.addDrink(owner, "Espresso", drinks, 2, List.of(
-                size("Single", "35", beans.id(), "9"),
-                size("Double", "50", beans.id(), "18")));
+                size("Single", "35", beans.getId(), "9"),
+                size("Double", "50", beans.getId(), "18")));
         office.addDrink(owner, "Latte", drinks, 4, List.of(
                 new BackOffice.Size("Regular", d("60"), List.of(
-                        new BackOffice.Ingredient(beans.id(), d("18")), new BackOffice.Ingredient(milk.id(), d("200")))),
+                        new BackOffice.Ingredient(beans.getId(), d("18")), new BackOffice.Ingredient(milk.getId(), d("200")))),
                 new BackOffice.Size("Large", d("75"), List.of(
-                        new BackOffice.Ingredient(beans.id(), d("18")), new BackOffice.Ingredient(milk.id(), d("300"))))));
+                        new BackOffice.Ingredient(beans.getId(), d("18")), new BackOffice.Ingredient(milk.getId(), d("300"))))));
         office.addDrink(owner, "Vanilla latte", drinks, 5, List.of(
                 new BackOffice.Size("Regular", d("70"), List.of(
-                        new BackOffice.Ingredient(beans.id(), d("18")), new BackOffice.Ingredient(milk.id(), d("200")),
-                        new BackOffice.Ingredient(syrup.id(), d("20"))))));
-        office.addItem(owner, "Butter croissant", food, d("45"), croissants.id());
-        office.addItem(owner, "Water", food, d("15"), water.id());
+                        new BackOffice.Ingredient(beans.getId(), d("18")), new BackOffice.Ingredient(milk.getId(), d("200")),
+                        new BackOffice.Ingredient(syrup.getId(), d("20"))))));
+        office.addItem(owner, "Butter croissant", food, d("45"), croissants.getId());
+        office.addItem(owner, "Water", food, d("15"), water.getId());
 
-        state.update(data -> {
+        synchronized (state) {
+            AppState data = state.startChange();
             data.addDiscount(new DiscountPolicy(data.nextId(IdGenerator.Category.DISCOUNT_POLICY), "Student 10%",
                     DiscountType.PERCENTAGE, d("10"), BigDecimal.ZERO, today.minusDays(1), today.plusYears(1), false, true));
             data.addDiscount(new DiscountPolicy(data.nextId(IdGenerator.Category.DISCOUNT_POLICY), "Manager 20 off",
                     DiscountType.FIXED_AMOUNT, d("20"), d("100"), today.minusDays(1), today.plusYears(1), true, true));
-            return null;
-        });
+            state.saveChange(data);
+        }
         store.registerCustomer(owner, "Laila Regular", "01011112222", "laila@example.invalid", true);
     }
 
@@ -134,8 +141,8 @@ public final class SampleData {
         StaffSession barista = now.login("barista", PASSWORD.toCharArray());
         StaffSession manager = now.login("manager", PASSWORD.toCharArray());
         java.util.Map<String, String> ids = new java.util.HashMap<>();
-        for (var product : state.getCurrentState().getProducts()) ids.put(product.getName(), product.getProductId());
-        int laila = now.findCustomers(cashier, "Laila").getFirst().id();
+        for (Product product : state.getCurrentState().getProducts()) ids.put(product.getName(), product.getProductId());
+        int laila = now.findCustomers(cashier, "Laila").getFirst().getId();
         // Opening stock two weeks ago. Stock cannot be sold before it arrives, so the past
         // sales draw on this delivery; today's delivery from seed() stays for the demo.
         StaffSession owner = now.login("owner", PASSWORD.toCharArray());
@@ -143,8 +150,8 @@ public final class SampleData {
         BackOffice past = new LiveStore(state, Clock.fixed(opening.atTime(7, 30).atZone(zone).toInstant(), zone))
                 .backOffice();
         java.util.Map<String, String> stock = new java.util.HashMap<>();
-        for (var item : past.stock(owner)) stock.put(item.name(), item.id());
-        past.receiveDelivery(owner, past.suppliers(owner).getFirst().id(), "INV-0990", List.of(
+        for (BackOffice.StockView item : past.stock(owner)) stock.put(item.getName(), item.getId());
+        past.receiveDelivery(owner, past.suppliers(owner).getFirst().getId(), "INV-0990", List.of(
                 new BackOffice.DeliveryLine(stock.get("Coffee beans"), d("1500"), d("0.58"), null),
                 new BackOffice.DeliveryLine(stock.get("Milk"), d("15000"), d("0.04"), today.plusDays(3)),
                 new BackOffice.DeliveryLine(stock.get("Vanilla syrup"), d("500"), d("0.25"), null),
@@ -167,10 +174,10 @@ public final class SampleData {
                 }
                 if ((back + n) % 3 == 0) cart.setCustomerId(laila);
                 till.checkout(cashier, cart, new payment.CashPayment(new BigDecimal("500")));
-                for (var ticket : till.kitchenBoard(barista)) {
-                    till.advanceTicket(barista, ticket.ticketId(), null);
-                    till.advanceTicket(barista, ticket.ticketId(), null);
-                    till.advanceTicket(cashier, ticket.ticketId(), null);
+                for (KitchenService.PreparationTicket ticket : till.kitchenBoard(barista)) {
+                    till.advanceTicket(barista, ticket.getTicketId(), null);
+                    till.advanceTicket(barista, ticket.getTicketId(), null);
+                    till.advanceTicket(cashier, ticket.getTicketId(), null);
                 }
             }
         }
@@ -184,9 +191,17 @@ public final class SampleData {
 
     /** "V1" is a drink's first size and "V2" its second, whatever IDs the menu gave them. */
     private static String variantId(StateCoordinator state, String productId, String which) {
-        var product = state.getCurrentState().getProducts().stream()
-                .filter(p -> p.getProductId().equals(productId)).findFirst().orElseThrow();
-        var sizes = ((product.MenuItem) product).getAvailableVariants();
+        Product product = null;
+        for (Product candidate : state.getCurrentState().getProducts()) {
+            if (candidate.getProductId().equals(productId)) {
+                product = candidate;
+                break;
+            }
+        }
+        if (product == null) {
+            throw new java.util.NoSuchElementException("No value present");
+        }
+        List<DrinkVariant> sizes = ((product.MenuItem) product).getAvailableVariants();
         return sizes.get(Math.min(sizes.size() - 1, which.equals("V1") ? 0 : 1)).getVariantId();
     }
 

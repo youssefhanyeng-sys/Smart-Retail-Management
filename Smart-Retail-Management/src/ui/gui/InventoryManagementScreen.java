@@ -1,26 +1,24 @@
 package ui.gui;
 
 import inventory.MeasurementUnit;
-import store.BackOffice;
 import store.BackOffice.StockView;
 import store.BackOffice.SupplierView;
-import store.StaffSession;
+import store.BackOffice;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 
 import static store.BackOffice.unitLabel;
 
 /** Stock items and deliveries. Quantities are in grams, millilitres or pieces. */
 public class InventoryManagementScreen extends BackOfficeScreen {
     private final BackOffice office;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     private final DefaultTableModel rows = readOnly("Stock item", "On hand", "Reorder at", "Order up to", "Expires", "Status");
     final JTable stockTable = table(rows);
     private final List<StockView> shown = new ArrayList<>();
@@ -43,15 +41,10 @@ public class InventoryManagementScreen extends BackOfficeScreen {
     final JTextField wasteQuantity = new JTextField(14);
     final JTextField wasteReason = new JTextField(14);
 
-    InventoryManagementScreen(BackOffice office, Supplier<StaffSession> session) {
+    InventoryManagementScreen(BackOffice office, SessionSource session) {
         this.office = office;
         this.session = session;
-        unit.setRenderer((list, value, index, selected, focus) -> new DefaultListCellRenderer()
-                .getListCellRendererComponent(list, value == null ? "" : switch (value) {
-                    case GRAM -> "Grams (beans, sugar)";
-                    case MILLILITER -> "Millilitres (milk, syrup)";
-                    default -> "Pieces (croissants, bottles)";
-                }, index, selected, focus));
+        unit.setRenderer(new UnitRenderer());
 
         JPanel list = section("Stock on hand");
         stockTable.getColumnModel().getColumn(5).setCellRenderer(new StatusBadgeRenderer());
@@ -156,24 +149,33 @@ public class InventoryManagementScreen extends BackOfficeScreen {
         rows.setRowCount(0);
         deliveryItem.removeAllItems();
         for (StockView item : shown) {
-            String label = " " + unitLabel(item.unit());
-            rows.addRow(new Object[]{item.name(), item.onHand().toPlainString() + label,
-                    item.reorderLevel().toPlainString() + label, item.targetLevel().toPlainString() + label,
-                    item.perishable() ? "Yes" : "No", item.low() ? "Reorder" : "OK"});
+            String label = " " + unitLabel(item.getUnit());
+            rows.addRow(new Object[]{item.getName(), item.getOnHand().toPlainString() + label,
+                    item.getReorderLevel().toPlainString() + label, item.getTargetLevel().toPlainString() + label,
+                    item.isPerishable() ? "Yes" : "No", item.low() ? "Reorder" : "OK"});
             deliveryItem.addItem(item);
         }
-        if (picked instanceof StockView view)
-            shown.stream().filter(s -> s.id().equals(view.id())).findFirst().ifPresent(deliveryItem::setSelectedItem);
+        if (picked instanceof StockView) {
+            StockView view = (StockView) picked;
+            for (StockView stockView : shown) {
+                if (stockView.getId().equals(view.getId())) {
+                    deliveryItem.setSelectedItem(stockView);
+                    break;
+                }
+            }
+        }
         Object pickedSupplier = supplier.getSelectedItem();
         supplier.removeAllItems();
         try {
-            for (SupplierView view : office.suppliers(session.get())) if (view.active()) supplier.addItem(view);
+            for (SupplierView view : office.suppliers(session.get())) if (view.isActive()) supplier.addItem(view);
         } catch (SecurityException notAllowed) {
             // Only staff who record purchases see suppliers.
         }
-        if (pickedSupplier instanceof SupplierView view)
+        if (pickedSupplier instanceof SupplierView) {
+            SupplierView view = (SupplierView) pickedSupplier;
             for (int i = 0; i < supplier.getItemCount(); i++)
-                if (supplier.getItemAt(i).id().equals(view.id())) supplier.setSelectedIndex(i);
+                if (supplier.getItemAt(i).getId().equals(view.getId())) supplier.setSelectedIndex(i);
+        }
         describeUnit();
     }
 
@@ -184,15 +186,15 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             return;
         }
         StockView item = shown.get(stockTable.convertRowIndexToModel(row));
-        JTextField nameField = new JTextField(item.name(), 16);
-        JTextField reorderField = new JTextField(item.reorderLevel().toPlainString(), 10);
-        JTextField targetField = new JTextField(item.targetLevel().toPlainString(), 10);
-        JPanel panel = form("Name", nameField, "Reorder at (" + unitLabel(item.unit()) + ")", reorderField,
-                "Order up to (" + unitLabel(item.unit()) + ")", targetField);
+        JTextField nameField = new JTextField(item.getName(), 16);
+        JTextField reorderField = new JTextField(item.getReorderLevel().toPlainString(), 10);
+        JTextField targetField = new JTextField(item.getTargetLevel().toPlainString(), 10);
+        JPanel panel = form("Name", nameField, "Reorder at (" + unitLabel(item.getUnit()) + ")", reorderField,
+                "Order up to (" + unitLabel(item.getUnit()) + ")", targetField);
         if (JOptionPane.showConfirmDialog(this, panel, "Edit stock item",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             save("Updated " + nameField.getText().strip() + ".",
-                    () -> office.updateStockItem(session.get(), item.id(), nameField.getText(),
+                    () -> office.updateStockItem(session.get(), item.getId(), nameField.getText(),
                             decimal(reorderField, "Reorder at"), decimal(targetField, "Order up to")));
         }
     }
@@ -203,17 +205,17 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             report("Choose a supplier in the Delivery tab first.", true);
             return;
         }
-        JTextField companyField = new JTextField(picked.name(), 18);
-        JTextField contactField = new JTextField(picked.contact(), 18);
-        JTextField phoneField = new JTextField(picked.phone(), 18);
-        JTextField emailField = new JTextField(picked.email(), 18);
-        JTextField addressField = new JTextField(picked.address(), 18);
+        JTextField companyField = new JTextField(picked.getName(), 18);
+        JTextField contactField = new JTextField(picked.getContact(), 18);
+        JTextField phoneField = new JTextField(picked.getPhone(), 18);
+        JTextField emailField = new JTextField(picked.getEmail(), 18);
+        JTextField addressField = new JTextField(picked.getAddress(), 18);
         JPanel panel = form("Company", companyField, "Contact person", contactField,
                 "Phone", phoneField, "Email", emailField, "Address", addressField);
         if (JOptionPane.showConfirmDialog(this, panel, "Edit supplier",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             save("Updated supplier " + companyField.getText().strip() + ".",
-                    () -> office.updateSupplier(session.get(), picked.id(), companyField.getText(),
+                    () -> office.updateSupplier(session.get(), picked.getId(), companyField.getText(),
                             contactField.getText(), phoneField.getText(), emailField.getText(), addressField.getText()));
         }
     }
@@ -225,7 +227,7 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             supplierName.setText("");
             supplierPhone.setText("");
             for (int i = 0; i < supplier.getItemCount(); i++)
-                if (supplier.getItemAt(i).name().equals(name)) supplier.setSelectedIndex(i);
+                if (supplier.getItemAt(i).getName().equals(name)) supplier.setSelectedIndex(i);
         }
     }
 
@@ -235,8 +237,8 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             report("Choose the stock item in the delivery form first.", true);
             return;
         }
-        if (save("Recorded " + wasteQuantity.getText().strip() + " " + unitLabel(item.unit()) + " of "
-                + item.name() + " as waste.", () -> office.recordWaste(session.get(), item.id(),
+        if (save("Recorded " + wasteQuantity.getText().strip() + " " + unitLabel(item.getUnit()) + " of "
+                + item.getName() + " as waste.", () -> office.recordWaste(session.get(), item.getId(),
                 decimal(wasteQuantity, "Quantity"), wasteReason.getText()))) {
             wasteQuantity.setText("");
             wasteReason.setText("");
@@ -245,8 +247,8 @@ public class InventoryManagementScreen extends BackOfficeScreen {
 
     private void describeUnit() {
         StockView item = (StockView) deliveryItem.getSelectedItem();
-        unitCost.setToolTipText(item == null ? null : "Price of one " + unitLabel(item.unit()));
-        quantity.setToolTipText(item == null ? null : "In " + unitLabel(item.unit()));
+        unitCost.setToolTipText(item == null ? null : "Price of one " + unitLabel(item.getUnit()));
+        quantity.setToolTipText(item == null ? null : "In " + unitLabel(item.getUnit()));
     }
 
     private void addItem() {
@@ -272,8 +274,8 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             report("Add the supplier first, under New supplier.", true);
             return;
         }
-        if (save("Received " + quantity.getText().strip() + " " + unitLabel(item.unit()) + " of " + item.name() + ".",
-                () -> office.receiveStock(session.get(), from.id(), invoice.getText(), item.id(),
+        if (save("Received " + quantity.getText().strip() + " " + unitLabel(item.getUnit()) + " of " + item.getName() + ".",
+                () -> office.receiveStock(session.get(), from.getId(), invoice.getText(), item.getId(),
                         decimal(quantity, "Quantity"), decimal(unitCost, "Cost of one unit"), date()))) {
             for (JTextField field : List.of(quantity, unitCost, expiry, invoice)) field.setText("");
         }
@@ -286,6 +288,23 @@ public class InventoryManagementScreen extends BackOfficeScreen {
             return LocalDate.parse(text);
         } catch (DateTimeParseException invalid) {
             throw new IllegalArgumentException("Expiry date: use YYYY-MM-DD, for example 2027-01-31.");
+        }
+    }
+
+    /** Shows a full description of each unit in the drop-down list. */
+    private static class UnitRenderer extends DefaultListCellRenderer {
+        @Override
+        public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                boolean selected, boolean focus) {
+            String text = "Pieces (croissants, bottles)";
+            if (value == null) {
+                text = "";
+            } else if (value == MeasurementUnit.GRAM) {
+                text = "Grams (beans, sugar)";
+            } else if (value == MeasurementUnit.MILLILITER) {
+                text = "Millilitres (milk, syrup)";
+            }
+            return super.getListCellRendererComponent(list, text, index, selected, focus);
         }
     }
 }

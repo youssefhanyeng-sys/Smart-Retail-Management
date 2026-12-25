@@ -48,7 +48,7 @@ public final class EmployeePersistenceTest {
 
     private static void create(Path root) throws IOException {
         StateCoordinator coordinator = new StateCoordinator(new FileDataStore(root));
-        coordinator.update(state -> {
+        TestUpdates.update(coordinator, state -> {
             EmployeeManager employees = new EmployeeManager(state);
             var auth = new AuthenticationService(employees);
             var owner = new Owner("1", "Andrew, Owner", "010", "owner@example.test", "Owner",
@@ -65,7 +65,7 @@ public final class EmployeePersistenceTest {
             return null;
         });
         var detached = coordinator.getCurrentState();
-        coordinator.update(state -> {
+        TestUpdates.update(coordinator, state -> {
             var manager = new EmployeeManager(state);
             var auth = new AuthenticationService(manager);
             var owner = auth.login("owner", ORIGINAL.toCharArray());
@@ -77,7 +77,7 @@ public final class EmployeePersistenceTest {
         check(detached.getEmployees().get(2).isActive(), "Shared employee status");
         check(detached.getEmployees().getFirst().verifyPassword(ORIGINAL.toCharArray()), "Shared password");
         try {
-            coordinator.update(state -> {
+            TestUpdates.update(coordinator, state -> {
                 var auth = new AuthenticationService(new EmployeeManager(state));
                 auth.login("owner", CHANGED.toCharArray());
                 auth.changePassword(CHANGED.toCharArray(), ORIGINAL.toCharArray());
@@ -177,7 +177,7 @@ public final class EmployeePersistenceTest {
         updateManifest(dir, "audit_logs.csv", true);
         var coordinator = new StateCoordinator(store);
         check(coordinator.getCurrentState().getEmployees().isEmpty(), "Unexpected legacy accounts");
-        coordinator.update(candidate -> null);
+        TestUpdates.update(coordinator, candidate -> null);
         check(store.load().getAuditLogs().size() == 1 && store.recoverLastValidSnapshot().getVersion() == 0,
                 "Legacy snapshot migration");
     }
