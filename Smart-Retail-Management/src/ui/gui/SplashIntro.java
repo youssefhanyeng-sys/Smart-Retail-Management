@@ -1,11 +1,11 @@
 package ui.gui;
 
-import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.*;
 import java.awt.image.BufferedImage;
+import javax.swing.*;
 
 /**
  * Smooth animated startup splash screen for Smart Coffee GUI mode.
@@ -78,7 +78,9 @@ public final class SplashIntro {
     private static void setWindowOpacity(JWindow window, float opacity) {
         try {
             window.setOpacity(Math.max(0f, Math.min(1f, opacity)));
-        } catch (UnsupportedOperationException | IllegalComponentStateException ignored) {
+        } catch (UnsupportedOperationException ignored) {
+            // Systems without per-window opacity still play the full canvas animation.
+        } catch (IllegalComponentStateException ignored) {
             // Systems without per-window opacity still play the full canvas animation.
         }
     }

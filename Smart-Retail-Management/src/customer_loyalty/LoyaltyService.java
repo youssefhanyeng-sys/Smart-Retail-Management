@@ -1,11 +1,12 @@
 package customer_loyalty;
 
 import persistence.AppState;
+import transaction.Transaction;
 import transaction.returns.Return;
 import transaction.returns.ReturnItem;
 import transaction.sale.Sale;
-import util.IdGenerator;
 import util.IdGenerator.Category;
+import util.IdGenerator;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -54,8 +55,12 @@ public class LoyaltyService {
     }
 
     public synchronized boolean earnedOnSale(int saleId) {
-        return state.getLoyaltyMovements().stream()
-                .anyMatch(m -> m.getTransactionId() == saleId && m.getPointsChange() > 0);
+        for (LoyaltyMovement loyaltyMovement : state.getLoyaltyMovements()) {
+            if (loyaltyMovement.getTransactionId() == saleId && loyaltyMovement.getPointsChange() > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isActiveCustomer(int customerId) {
@@ -140,8 +145,16 @@ public class LoyaltyService {
     }
 
     private boolean isRefundOf(int transactionId, Sale sale) {
-        return state.getTransactions().stream().anyMatch(t -> t instanceof Return r
-                && r.getTransactionId() == transactionId && r.getOriginalSaleId() == sale.getTransactionId());
+        for (Transaction transaction : state.getTransactions()) {
+            if (transaction instanceof Return) {
+                Return refund = (Return) transaction;
+                if (refund.getTransactionId() == transactionId
+                        && refund.getOriginalSaleId() == sale.getTransactionId()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private LoyaltyAccount account(int customerId) {

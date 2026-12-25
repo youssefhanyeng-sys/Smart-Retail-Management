@@ -4,10 +4,11 @@ import authentication_and_security.AuthenticationService;
 import authentication_and_security.Password;
 import ui.gui.ScreenController.Screen;
 
-import javax.swing.*;
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
+import javax.swing.*;
 
 /** Staff sign-in. The controller unlocks staff screens only after Swing accepts the result. */
 public final class LoginScreen extends JPanel {
@@ -76,7 +77,8 @@ public final class LoginScreen extends JPanel {
         form.add(message, c);
 
         if (extra != null) {
-            if (extra instanceof JButton button) {
+            if (extra instanceof JButton) {
+                JButton button = (JButton) extra;
                 Theme.styleSecondaryButton(button);
                 button.setIcon(Icons.of(Icons.Glyph.USER, 15, Theme.INK));
                 button.setIconTextGap(7);
@@ -123,7 +125,7 @@ public final class LoginScreen extends JPanel {
 
         int w = getWidth();
         int h = getHeight();
-        var hero = Images.coffeeHero();
+        BufferedImage hero = Images.coffeeHero();
         if (hero != null) {
             Shape clip = new java.awt.geom.RoundRectangle2D.Double(0, 0, w - 1, h - 1, 18, 18);
             g2.setClip(clip);
@@ -221,12 +223,22 @@ public final class LoginScreen extends JPanel {
                 try {
                     String role = get();
                     clearFields();
-                    Screen landing = switch (role) {
-                        case "OWNER", "MANAGER" -> Screen.TODAY;
-                        case "CASHIER" -> Screen.POS;
-                        case "BARISTA" -> Screen.KITCHEN;
-                        default -> Screen.HOME;
-                    };
+                    Screen landing;
+                    switch (role) {
+                        case "OWNER":
+                        case "MANAGER":
+                            landing = Screen.TODAY;
+                            break;
+                        case "CASHIER":
+                            landing = Screen.POS;
+                            break;
+                        case "BARISTA":
+                            landing = Screen.KITCHEN;
+                            break;
+                        default:
+                            landing = Screen.HOME;
+                            break;
+                    }
                     // A window without the role's own screen opens the first one the role can use.
                     Screen target = Screen.HOME;
                     for (Screen option : new Screen[]{landing, Screen.POS, Screen.KITCHEN, Screen.RETURNS}) {

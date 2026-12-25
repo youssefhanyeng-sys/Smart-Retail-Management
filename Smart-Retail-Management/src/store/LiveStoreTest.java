@@ -1,5 +1,6 @@
 package store;
 
+import persistence.TestUpdates;
 import Setup.StoreSettings;
 import authentication_and_security.*;
 import business_errors.BusinessException;
@@ -67,8 +68,8 @@ public final class LiveStoreTest {
                     "Cashier role");
 
             var catalog = store.catalog(cashier);
-            check(catalog.menu().getAvailableProducts().size() == 2
-                    && catalog.menu().isProductAvailable("10") && catalog.menu().isProductAvailable("11"), "Menu");
+            check(catalog.getMenu().getAvailableProducts().size() == 2
+                    && catalog.getMenu().isProductAvailable("10") && catalog.getMenu().isProductAvailable("11"), "Menu");
             rejects(() -> store.catalog(barista), "Barista opens the till");
 
             Cart cart = new Cart();
@@ -103,9 +104,9 @@ public final class LiveStoreTest {
             rejects(() -> store.preview(cashier, many), "More cookies than in stock");
 
             var board = store.kitchenBoard(barista);
-            check(board.size() == 1 && board.getFirst().lines().size() == 2
-                    && board.getFirst().lines().getFirst().instructions().equals("Oat milk"), "Kitchen board");
-            int ticket = board.getFirst().ticketId();
+            check(board.size() == 1 && board.getFirst().getLines().size() == 2
+                    && board.getFirst().getLines().getFirst().getInstructions().equals("Oat milk"), "Kitchen board");
+            int ticket = board.getFirst().getTicketId();
             rejects(() -> store.advanceTicket(cashier, ticket, OrderStatus.PAID), "Cashier starts a drink");
             check(store.advanceTicket(barista, ticket, OrderStatus.PAID) == OrderStatus.PREPARING, "Start");
             rejects(() -> store.advanceTicket(barista, ticket, OrderStatus.PAID), "Stale kitchen screen");
@@ -121,7 +122,7 @@ public final class LiveStoreTest {
             check(store.kitchenBoard(cashier).isEmpty(), "Queue cleared");
 
             var quote = store.quoteRefund(cashier, receipt.getReceiptNumber(), Map.of(cookieLine, ONE), "Stale");
-            check(money(quote.amount(), "28.50") && quote.paymentMethod().equals("CASH"), "Refund quote with tax");
+            check(money(quote.getAmount(), "28.50") && quote.getPaymentMethod().equals("CASH"), "Refund quote with tax");
             rejects(() -> store.quoteRefund(barista, receipt.getReceiptNumber(), Map.of(cookieLine, ONE), "x"),
                     "Barista refunds");
             rejects(() -> store.refund(cashier, quote, "cashier", SECRET.toCharArray(), true), "Self approval");
@@ -134,10 +135,10 @@ public final class LiveStoreTest {
             rejects(() -> store.quoteRefund(cashier, receipt.getReceiptNumber(), Map.of(cookieLine, ONE), "Again"),
                     "Refund more than sold");
             var sale = store.findSale(cashier, receipt.getReceiptNumber());
-            check(sale.lines().stream().anyMatch(l -> l.saleLineId() == cookieLine && l.remaining().signum() == 0)
-                    && money(sale.refunded(), "28.50"), "Refund history");
+            check(sale.getLines().stream().anyMatch(l -> l.getSaleLineId() == cookieLine && l.remaining().signum() == 0)
+                    && money(sale.getRefunded(), "28.50"), "Refund history");
             var partial = store.quoteRefund(cashier, receipt.getReceiptNumber(), Map.of(coffeeLine, ONE), "Spilled");
-            check(money(partial.amount(), "85.50"), "Partial drink refund");
+            check(money(partial.getAmount(), "85.50"), "Partial drink refund");
 
             Cart cookies = new Cart();
             cookies.add(new Cart.Line("11", null, Map.of(), 2, ""));
@@ -153,7 +154,7 @@ public final class LiveStoreTest {
             LiveStore again = new LiveStore(reopened);
             StaffSession next = again.login("cashier", SECRET.toCharArray());
             check(again.receipts(next).size() == 2
-                    && again.findSale(next, receipt.getReceiptNumber()).refunded().compareTo(new BigDecimal("28.50")) == 0
+                    && again.findSale(next, receipt.getReceiptNumber()).getRefunded().compareTo(new BigDecimal("28.50")) == 0
                     && reopened.getCurrentState().getOrders().stream().allMatch(o -> o.getStatus() == OrderStatus.COMPLETED),
                     "Everything reloads after a restart");
 
@@ -171,7 +172,7 @@ public final class LiveStoreTest {
 
     /** Three staff (cashier, manager, barista) sharing {@code secret}, plus coffee and cookies in stock. */
     public static void seed(StateCoordinator state, String secret) throws Exception {
-        state.update(data -> {
+        TestUpdates.update(state, data -> {
             data.addEmployee(new Cashier("2", "Till Cashier", "020", "c@example.test", "cashier", ZERO, HIRED,
                     secret.toCharArray()));
             data.addEmployee(new Manager("3", "Shift Manager", "030", "m@example.test", "manager", ZERO, HIRED,
@@ -200,7 +201,7 @@ public final class LiveStoreTest {
     }
 
     private static void deactivate(StateCoordinator state, String id) throws Exception {
-        state.update(data -> {
+        TestUpdates.update(state, data -> {
             var employees = new EmployeeManager(data);
             var auth = new AuthenticationService(employees);
             Employee owner = auth.login("owner", SECRET.toCharArray());

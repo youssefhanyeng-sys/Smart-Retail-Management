@@ -1,7 +1,7 @@
 package authentication_and_security;
 
-import business_errors.BusinessException;
 import business_errors.BusinessException.BusinessCode;
+import business_errors.BusinessException;
 
 import java.io.Serializable;
 import java.security.GeneralSecurityException;
@@ -34,7 +34,7 @@ public final class Password implements Serializable {
 
     // Only the storage adapter in this package handles encoded verifiers.
     synchronized String encode() {
-        var encoder = Base64.getEncoder();
+        Base64.Encoder encoder = Base64.getEncoder();
         String passwordVerifier = PREFIX + encoder.encodeToString(salt) + "$" + encoder.encodeToString(hash);
         return recoveryVerifier == null ? passwordVerifier : passwordVerifier + "$" + recoveryVerifier;
     }
@@ -45,7 +45,7 @@ public final class Password implements Serializable {
             String[] parts = encoded.substring(PREFIX.length()).split("\\$", -1);
             if (parts.length == 2 || (parts.length == 3 && parts[2].matches("[A-Za-z0-9_-]{43}"))) {
                 try {
-                    var decoder = Base64.getDecoder();
+                    Base64.Decoder decoder = Base64.getDecoder();
                     byte[] salt = decoder.decode(parts[0]);
                     byte[] hash = decoder.decode(parts[1]);
                     Password restored = new Password(salt, hash);

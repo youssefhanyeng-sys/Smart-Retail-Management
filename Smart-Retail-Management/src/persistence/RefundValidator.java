@@ -12,12 +12,44 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Reconciles partial returns independently for each original sale line. */
 final class RefundValidator {
     private RefundValidator() {}
 
-    private record LineKey(int saleId, int lineId) {}
+    private static class LineKey {
+        private final int saleId;
+        private final int lineId;
+
+        private LineKey(int saleId, int lineId) {
+            this.saleId = saleId;
+            this.lineId = lineId;
+        }
+
+        public int getSaleId() {
+            return saleId;
+        }
+
+        public int getLineId() {
+            return lineId;
+        }
+
+        @Override
+        public boolean equals(Object object) {
+            if (!(object instanceof LineKey)) {
+                return false;
+            }
+            LineKey other = (LineKey) object;
+            return saleId == other.saleId
+                    && lineId == other.lineId;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(saleId, lineId);
+        }
+    }
 
     static boolean validate(Map<Integer, Sale> sales, List<Return> refunds) {
         if (refunds.isEmpty()) return true;
@@ -30,7 +62,16 @@ final class RefundValidator {
 
         // File order may differ from the order in which rounding was applied.
         List<Return> chronological = new ArrayList<>(refunds);
-        chronological.sort(Comparator.comparing(Return::getTimestamp).thenComparingInt(Return::getTransactionId));
+        chronological.sort(new Comparator<Return>() {
+            @Override
+            public int compare(Return first, Return second) {
+                int result = first.getTimestamp().compareTo(second.getTimestamp());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(first.getTransactionId(), second.getTransactionId());
+            }
+        });
         Map<LineKey, ReturnItem> totals = new HashMap<>();
         ReturnService service = new ReturnService();
         for (Return refund : chronological) {

@@ -2,7 +2,6 @@ package ui.gui;
 
 import store.Accounts.DaySales;
 
-import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.math.BigDecimal;
@@ -10,6 +9,7 @@ import java.math.RoundingMode;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import javax.swing.*;
 
 /** A bar per day of net sales, with a light grid and the busiest day's amount on top. */
 final class SalesChart extends JComponent {
@@ -28,7 +28,10 @@ final class SalesChart extends JComponent {
     void show(List<DaySales> data, String currency) {
         days = List.copyOf(data);
         this.currency = currency;
-        BigDecimal total = days.stream().map(DaySales::netSales).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = BigDecimal.ZERO;
+        for (DaySales daySales : days) {
+            total = total.add(daySales.getNetSales());
+        }
         setToolTipText(days.size() + " days, " + Money.money(total) + " " + currency + " net sales");
         repaint();
     }
@@ -50,7 +53,12 @@ final class SalesChart extends JComponent {
             g.dispose();
             return;
         }
-        BigDecimal max = days.stream().map(DaySales::netSales).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+        BigDecimal max = days.get(0).getNetSales();
+        for (DaySales day : days) {
+            if (day.getNetSales().compareTo(max) > 0) {
+                max = day.getNetSales();
+            }
+        }
         double scale = niceCeiling(Math.max(1, max.doubleValue()));
         for (int step = 0; step <= 4; step++) {
             int y = top + height - (int) Math.round(height * step / 4.0);
@@ -66,22 +74,22 @@ final class SalesChart extends JComponent {
         int labelEvery = Math.max(1, (int) Math.ceil(metrics.stringWidth("30 Sep") * 1.4 / slot));
         int busiest = 0;
         for (int i = 1; i < days.size(); i++)
-            if (days.get(i).netSales().compareTo(days.get(busiest).netSales()) > 0) busiest = i;
+            if (days.get(i).getNetSales().compareTo(days.get(busiest).getNetSales()) > 0) busiest = i;
         for (int i = 0; i < days.size(); i++) {
             DaySales day = days.get(i);
             double x = left + slot * i + (slot - barWidth) / 2;
-            double barHeight = height * day.netSales().max(BigDecimal.ZERO).doubleValue() / scale;
-            g.setColor(i == days.size() - 1 && day.day().equals(java.time.LocalDate.now()) ? TODAY : BAR);
+            double barHeight = height * day.getNetSales().max(BigDecimal.ZERO).doubleValue() / scale;
+            g.setColor(i == days.size() - 1 && day.getDay().equals(java.time.LocalDate.now()) ? TODAY : BAR);
             if (barHeight > 0) g.fill(new RoundRectangle2D.Double(x, top + height - barHeight, barWidth, barHeight, 4, 4));
             g.setColor(TEXT);
             boolean last = i == days.size() - 1;
             if (last || (i % labelEvery == 0 && days.size() - 1 - i >= labelEvery)) {
-                String label = DAY.format(day.day());
+                String label = DAY.format(day.getDay());
                 int lx = (int) (x + barWidth / 2 - metrics.stringWidth(label) / 2.0);
                 g.drawString(label, Math.max(left - 10, lx), top + height + metrics.getAscent() + 6);
             }
-            if (i == busiest && day.netSales().signum() > 0) {
-                String amount = day.netSales().setScale(0, RoundingMode.HALF_UP).toPlainString();
+            if (i == busiest && day.getNetSales().signum() > 0) {
+                String amount = day.getNetSales().setScale(0, RoundingMode.HALF_UP).toPlainString();
                 g.drawString(amount, (int) (x + barWidth / 2 - metrics.stringWidth(amount) / 2.0),
                         (int) (top + height - barHeight) - 5);
             }

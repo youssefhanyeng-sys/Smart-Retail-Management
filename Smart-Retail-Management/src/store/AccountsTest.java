@@ -66,10 +66,10 @@ public final class AccountsTest {
         cart.setOrderType(OrderType.DINE_IN);
         rejects(() -> store.preview(cashier, cart), "Dine-in without a table");
         cart.setTableNumber(4);
-        int laila = store.findCustomers(cashier, "0101111").getFirst().id();
+        int laila = store.findCustomers(cashier, "0101111").getFirst().getId();
         cart.setCustomerId(laila);
-        int managerOff = store.catalog(cashier).discounts().stream().filter(LiveStore.DiscountView::needsApproval)
-                .findFirst().orElseThrow().policyId();
+        int managerOff = store.catalog(cashier).getDiscounts().stream().filter(LiveStore.DiscountView::needsApproval)
+                .findFirst().orElseThrow().getPolicyId();
         cart.setDiscountPolicyId(managerOff);
         check(store.discountNeedsApproval(cashier, cart), "Discount needs approval");
         rejects(() -> store.checkout(cashier, cart, new CashPayment(new BigDecimal("200"))),
@@ -99,14 +99,14 @@ public final class AccountsTest {
         check(store.alerts(cashier).stream().noneMatch(a -> a.getType() == notification.NotificationType.ORDER_READY),
                 "Alert gone after hand-over");
         var sale = store.findSale(cashier, receipt.getReceiptNumber());
-        int croissantLine = sale.lines().stream().filter(l -> l.description().startsWith("Butter croissant"))
-                .findFirst().orElseThrow().saleLineId();
+        int croissantLine = sale.getLines().stream().filter(l -> l.getDescription().startsWith("Butter croissant"))
+                .findFirst().orElseThrow().getSaleLineId();
         var quote = store.quoteRefund(cashier, receipt.getReceiptNumber(),
                 Map.of(croissantLine, BigDecimal.ONE), "Stale");
         Return refund = store.refund(cashier, quote, "manager", pw.clone(), true);
         check(refund.getTotal().compareTo(new BigDecimal("41.53")) == 0, "Refund amount " + refund.getTotal());
         check(refund.getItems().getFirst().isRestock(), "Sealed item restocked");
-        check(refund.getShiftId() == Integer.parseInt(shift.id()), "Refund on the cashier's shift");
+        check(refund.getShiftId() == Integer.parseInt(shift.getId()), "Refund on the cashier's shift");
         saved = state.getCurrentState();
         check(saved.getStockMovements().stream().anyMatch(m -> m.getType() == MovementType.RETURN),
                 "Restock movement saved");
@@ -127,33 +127,33 @@ public final class AccountsTest {
 
         // Close the shift 5.37 short: 500 + 96.90 cash sale - 41.53 cash refund = 555.37 expected.
         var closed = accounts.closeShift(cashier, pw.clone(), new BigDecimal("550"));
-        check(closed.expectedCash().compareTo(new BigDecimal("555.37")) == 0, "Expected cash " + closed.expectedCash());
-        check(closed.difference().compareTo(new BigDecimal("-5.37")) == 0, "Cash difference");
+        check(closed.getExpectedCash().compareTo(new BigDecimal("555.37")) == 0, "Expected cash " + closed.getExpectedCash());
+        check(closed.getDifference().compareTo(new BigDecimal("-5.37")) == 0, "Cash difference");
         check(state.getCurrentState().getTransactions().stream()
                 .filter(t -> t instanceof transaction.sale.Sale).allMatch(t -> ((transaction.sale.Sale) t)
-                        .getShiftId() == Integer.parseInt(shift.id())), "Sale stamped with the shift");
+                        .getShiftId() == Integer.parseInt(shift.getId())), "Sale stamped with the shift");
 
         // Profit and loss.
         rejects(() -> accounts.report(cashier, today, today), "Cashier sees reports");
         FinancialReport report = accounts.report(owner, today, today);
-        check(eq(report.grossSales(), "105.00") && eq(report.discounts(), "20.00") && report.salesCount() == 1,
+        check(eq(report.getGrossSales(), "105.00") && eq(report.getDiscounts(), "20.00") && report.getSalesCount() == 1,
                 "Gross sales and discounts");
-        check(eq(report.refunds(), "36.43") && report.refundCount() == 1, "Refunds before tax");
+        check(eq(report.getRefunds(), "36.43") && report.getRefundCount() == 1, "Refunds before tax");
         check(eq(report.netSales(), "48.57"), "Net sales " + report.netSales());
         // Latte: 18 g beans x 0.60 + 200 ml milk x 0.04 = 18.80. The croissant (12.00) came back.
-        check(eq(report.costOfGoodsSold(), "18.80"), "Cost of goods sold " + report.costOfGoodsSold());
+        check(eq(report.getCostOfGoodsSold(), "18.80"), "Cost of goods sold " + report.getCostOfGoodsSold());
         check(eq(report.grossProfit(), "29.77"), "Gross profit");
-        check(eq(report.wasteAndCorrections(), "4.00"), "Waste at cost");
-        check(eq(report.expenseTotal(), "1000.00"), "Expenses");
+        check(eq(report.getWasteAndCorrections(), "4.00"), "Waste at cost");
+        check(eq(report.getExpenseTotal(), "1000.00"), "Expenses");
         check(eq(report.operatingProfit(), "-974.23"), "Operating profit " + report.operatingProfit());
-        check(eq(report.taxCollected(), "6.80"), "Tax collected after refund");
-        check(eq(report.purchases(), "3002.00") && eq(report.purchasesPaid(), "3002.00"), "Deliveries");
-        check(eq(report.takingsByMethod().get("CASH"), "55.37"), "Cash takings");
+        check(eq(report.getTaxCollected(), "6.80"), "Tax collected after refund");
+        check(eq(report.getPurchases(), "3002.00") && eq(report.getPurchasesPaid(), "3002.00"), "Deliveries");
+        check(eq(report.getTakingsByMethod().get("CASH"), "55.37"), "Cash takings");
         check(report.format("EGP").contains("Operating profit"), "Printable statement");
-        check(accounts.report(owner, today.minusDays(9), today.minusDays(1)).salesCount() == 0, "Other dates empty");
+        check(accounts.report(owner, today.minusDays(9), today.minusDays(1)).getSalesCount() == 0, "Other dates empty");
 
         // Loyalty points spent as money off: 0.50 each in a new store, one discount per order.
-        check(store.catalog(cashier).pointValue().compareTo(new BigDecimal("0.50")) == 0, "Point value");
+        check(store.catalog(cashier).getPointValue().compareTo(new BigDecimal("0.50")) == 0, "Point value");
         int balance = state.getCurrentState().getLoyaltyAccounts().getFirst().getPointsBalance();
         Cart pay = new Cart();
         pay.add(new Cart.Line(productId(state, "Water"), null, Map.of(), 1, ""));
@@ -175,9 +175,9 @@ public final class AccountsTest {
                 "Balance: minus 2 spent, plus 1 earned on 14.00");
         rejects(() -> store.backOffice().setPointValue(manager, BigDecimal.ONE), "Manager changes point value");
         store.backOffice().setPointValue(owner, BigDecimal.ONE);
-        check(store.catalog(cashier).pointValue().compareTo(BigDecimal.ONE) == 0, "New point value");
+        check(store.catalog(cashier).getPointValue().compareTo(BigDecimal.ONE) == 0, "New point value");
         store.backOffice().setPointValue(owner, BigDecimal.ZERO);
-        check(store.catalog(cashier).pointValue() == null, "Points spending turned off");
+        check(store.catalog(cashier).getPointValue() == null, "Points spending turned off");
         check(new FileDataStore(folder).load().validateReferences(), "Saved data is consistent");
     }
 

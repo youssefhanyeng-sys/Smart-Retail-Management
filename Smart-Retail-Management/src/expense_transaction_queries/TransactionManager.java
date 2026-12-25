@@ -1,43 +1,59 @@
 package expense_transaction_queries;
 
+import persistence.AppState;
+import transaction.Transaction;
+
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Supplier;
-import transaction.Transaction;
 
 public final class TransactionManager {
 
-    private final Supplier<List<Transaction>> history;
+    private final AppState state;
 
-    public TransactionManager(Supplier<List<Transaction>> history) {
-        this.history = Objects.requireNonNull(history, "Transaction history is required.");
+    public TransactionManager(AppState state) {
+        this.state = Objects.requireNonNull(state, "Shop state is required.");
     }
 
-    public Optional<Transaction> findById(int transactionId) {
-        return history.get().stream()
-                .filter(transaction -> transaction.getTransactionId() == transactionId)
-                .findFirst();
+    /** The transaction with this ID, or null when there is none. */
+    public Transaction findById(int transactionId) {
+        for (Transaction transaction : state.getTransactions()) {
+            if (transaction.getTransactionId() == transactionId) {
+                return transaction;
+            }
+        }
+        return null;
     }
 
     /** Every saved transaction, in the order they were recorded. */
     public List<Transaction> listAll() {
-        return List.copyOf(history.get());
+        return state.getTransactions();
     }
 
     public List<Transaction> listTransactions(LocalDate from, LocalDate to) {
         validateDateRange(from, to);
 
-        return history.get().stream()
-                .filter(transaction -> {
-                    LocalDate date = transaction.getTimestamp().toLocalDate();
-                    return !date.isBefore(from) && !date.isAfter(to);
-                })
-                .sorted(Comparator.comparing(Transaction::getTimestamp)
-                        .thenComparingInt(Transaction::getTransactionId))
-                .toList();
+        List<Transaction> found = new ArrayList<>();
+        for (Transaction transaction : state.getTransactions()) {
+            LocalDate date = transaction.getTimestamp().toLocalDate();
+            if (!date.isBefore(from) && !date.isAfter(to)) {
+                found.add(transaction);
+            }
+        }
+        found.sort(new Comparator<Transaction>() {
+            @Override
+            public int compare(Transaction first, Transaction second) {
+                int result = first.getTimestamp().compareTo(second.getTimestamp());
+                if (result != 0) {
+                    return result;
+                }
+                return Integer.compare(first.getTransactionId(), second.getTransactionId());
+            }
+        });
+        return Collections.unmodifiableList(found);
     }
 
     public List<Transaction> listTransactionsByType(
@@ -47,10 +63,14 @@ public final class TransactionManager {
             throw new IllegalArgumentException("Transaction type is required.");
         }
 
-        return listTransactions(from, to).stream()
-                .filter(transaction -> type.strip().equalsIgnoreCase(
-                        transaction.getTransactionType()))
-                .toList();
+        List<Transaction> result = new ArrayList<>();
+        for (Transaction transaction : listTransactions(from, to)) {
+            if (type.strip().equalsIgnoreCase(
+                        transaction.getTransactionType())) {
+                result.add(transaction);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 
     static void validateDateRange(LocalDate from, LocalDate to) {

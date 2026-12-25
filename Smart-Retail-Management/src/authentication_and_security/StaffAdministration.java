@@ -2,8 +2,8 @@ package authentication_and_security;
 
 import Shifts.AuditLog.Action;
 import Shifts.Shift;
-import business_errors.BusinessException;
 import business_errors.BusinessException.BusinessCode;
+import business_errors.BusinessException;
 import persistence.AppState;
 
 import java.math.BigDecimal;
@@ -44,12 +44,23 @@ public final class StaffAdministration {
                 throw new IllegalArgumentException("Use a password of at least 8 characters.");
             String id = Integer.toString(state.nextId(util.IdGenerator.Category.EMPLOYEE));
             char[] secret = password.clone();
-            Employee employee = switch (role) {
-                case OWNER -> new Owner(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
-                case MANAGER -> new Manager(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
-                case CASHIER -> new Cashier(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
-                case BARISTA -> new Barista(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
-            };
+            Employee employee;
+            switch (role) {
+                case OWNER:
+                    employee = new Owner(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
+                    break;
+                case MANAGER:
+                    employee = new Manager(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
+                    break;
+                case CASHIER:
+                    employee = new Cashier(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
+                    break;
+                case BARISTA:
+                    employee = new Barista(id, fullName, phone, email, username, BigDecimal.ZERO, hired, secret);
+                    break;
+                default:
+                    throw new IllegalStateException("Unexpected value: " + (role));
+            }
             state.addEmployee(employee);
             state.log(actor, Action.ADD, id);
             return employee;

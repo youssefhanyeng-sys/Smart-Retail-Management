@@ -4,19 +4,50 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The basket at a till. It keeps only product, size and option IDs, so the
  * store prices every line again from the saved menu at checkout.
  */
 public final class Cart {
-    public record Line(String productId, String variantId, Map<String, Integer> options,
-                       int quantity, String notes) {
-        public Line {
+    public static class Line {
+        private final String productId;
+        private final String variantId;
+        private final Map<String, Integer> options;
+        private final int quantity;
+        private final String notes;
+
+        public Line(String productId, String variantId, Map<String, Integer> options, int quantity,
+                String notes) {
             if (productId == null || productId.isBlank()) throw new IllegalArgumentException("Choose a product.");
             if (quantity <= 0) throw new IllegalArgumentException("Quantity must be at least 1.");
-            options = Map.copyOf(options == null ? Map.of() : new LinkedHashMap<>(options));
             notes = notes == null ? "" : notes.strip();
+            this.productId = productId;
+            this.variantId = variantId;
+            this.options = Map.copyOf(options == null ? Map.of() : new LinkedHashMap<>(options));
+            this.quantity = quantity;
+            this.notes = notes;
+        }
+
+        public String getProductId() {
+            return productId;
+        }
+
+        public String getVariantId() {
+            return variantId;
+        }
+
+        public Map<String, Integer> getOptions() {
+            return options;
+        }
+
+        public int getQuantity() {
+            return quantity;
+        }
+
+        public String getNotes() {
+            return notes;
         }
 
         public Line withQuantity(int quantity) {

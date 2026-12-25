@@ -7,8 +7,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
 
@@ -35,7 +37,7 @@ public class FileDataStore implements DataStore {
         this.dataDirectory = dataDirectory.toAbsolutePath().normalize();
         snapshots = this.dataDirectory.resolve("snapshots");
         pointer = this.dataDirectory.resolve("current_snapshot.properties");
-        backups = new BackupManager(this.dataDirectory, backupDirectory, this::loadSnapshot);
+        backups = new BackupManager(this.dataDirectory, backupDirectory, path -> loadSnapshot(path));
     }
 
     public BackupManager getBackupManager() {
@@ -56,22 +58,36 @@ public class FileDataStore implements DataStore {
     private boolean save(AppState state, boolean initialOnly) throws IOException {
         Objects.requireNonNull(state);
         Files.createDirectories(snapshots);
-        try (var channel = FileChannel.open(dataDirectory.resolve(".writer.lock"),
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-             var lock = channel.tryLock()) {
-            if (lock == null) throw new IOException("Another writer is saving");
-            AppState previous = hasPublication() ? loadPublished() : null;
-            if (initialOnly && previous != null) return false;
-            if (previous != null && state.getVersion() <= previous.getVersion()) {
-                throw new IOException("Snapshot version must advance beyond " + previous.getVersion());
+        try {
+            FileChannel channel = FileChannel.open(dataDirectory.resolve(".writer.lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            try {
+                FileLock lock = channel.tryLock();
+                if (lock == null) throw new IOException("Another writer is saving");
+                try {
+                    return saveLocked(state, initialOnly);
+                } finally {
+                    lock.close();
+                }
+            } finally {
+                channel.close();
             }
-            if (!state.validateReferences()) throw new IOException("Invalid state");
-            AppState candidate = state.createSnapshot();
-            publish(candidate, previous);
-            return true;
         } catch (RuntimeException failure) {
             throw new IOException("Could not save snapshot " + state.getVersion(), failure);
         }
+    }
+
+    /** Checks and publishes the state while this launcher holds the writer lock. */
+    private boolean saveLocked(AppState state, boolean initialOnly) throws IOException {
+        AppState previous = hasPublication() ? loadPublished() : null;
+        if (initialOnly && previous != null) return false;
+        if (previous != null && state.getVersion() <= previous.getVersion()) {
+            throw new IOException("Snapshot version must advance beyond " + previous.getVersion());
+        }
+        if (!state.validateReferences()) throw new IOException("Invalid state");
+        AppState candidate = state.createSnapshot();
+        publish(candidate, previous);
+        return true;
     }
 
     private void publish(AppState state, AppState previous) throws IOException {
@@ -97,21 +113,25 @@ public class FileDataStore implements DataStore {
             Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE);
             unpublished = destination;
             Files.move(temporaryPointer, pointer, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException | RuntimeException failure) {
-            // Only clean up the files created for this attempt. Never remove a committed snapshot.
-            try {
-                if (temporaryPointer != null) Files.deleteIfExists(temporaryPointer);
-                try (var files = Files.newDirectoryStream(unpublished)) {
-                    for (Path file : files) Files.delete(file);
-                }
-                Files.delete(unpublished);
-            } catch (IOException cleanup) {
-                failure.addSuppressed(cleanup);
-            }
+        } catch (IOException failure) {
+            cleanUp(temporaryPointer, unpublished, failure);
+            throw failure;
+        } catch (RuntimeException failure) {
+            cleanUp(temporaryPointer, unpublished, failure);
             throw failure;
         }
         pruneSnapshots(version);
         backups.pruneBackups(KEEP_BACKUPS);
+    }
+
+    /** Only removes the files created for a failed save. Never removes a committed snapshot. */
+    private static void cleanUp(Path temporaryPointer, Path unpublished, Exception failure) {
+        try {
+            if (temporaryPointer != null) Files.deleteIfExists(temporaryPointer);
+            deleteFlat(unpublished);
+        } catch (IOException cleanup) {
+            failure.addSuppressed(cleanup);
+        }
     }
 
     /** Published snapshots kept besides backups; older ones are recoverable from backups/. */
@@ -124,21 +144,31 @@ public class FileDataStore implements DataStore {
      * numbered folders are touched; a failed delete is left for the next save.
      */
     private void pruneSnapshots(long current) {
-        try (var entries = Files.newDirectoryStream(snapshots)) {
-            for (Path entry : entries) {
-                String name = entry.getFileName().toString();
-                if (!name.matches("0|[1-9][0-9]{0,18}") || Long.parseLong(name) > current - KEEP_SNAPSHOTS) continue;
-                if (!Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) continue;
-                deleteFlat(entry);
+        try {
+            DirectoryStream<Path> entries = Files.newDirectoryStream(snapshots);
+            try {
+                for (Path entry : entries) {
+                    String name = entry.getFileName().toString();
+                    if (!name.matches("0|[1-9][0-9]{0,18}") || Long.parseLong(name) > current - KEEP_SNAPSHOTS) continue;
+                    if (!Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) continue;
+                    deleteFlat(entry);
+                }
+            } finally {
+                entries.close();
             }
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException ignored) {
+            // Pruning is housekeeping. The new snapshot is already published.
+        } catch (RuntimeException ignored) {
             // Pruning is housekeeping. The new snapshot is already published.
         }
     }
 
     static void deleteFlat(Path directory) throws IOException {
-        try (var files = Files.newDirectoryStream(directory)) {
+        DirectoryStream<Path> files = Files.newDirectoryStream(directory);
+        try {
             for (Path file : files) Files.delete(file);
+        } finally {
+            files.close();
         }
         Files.delete(directory);
     }
@@ -169,8 +199,11 @@ public class FileDataStore implements DataStore {
     }
 
     private static void writeProperties(Path path, Properties properties) throws IOException {
-        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+        Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8);
+        try {
             properties.store(writer, "Smart Coffee snapshot");
+        } finally {
+            writer.close();
         }
     }
 
@@ -212,7 +245,12 @@ public class FileDataStore implements DataStore {
             if (schema == null || !schema.matches("[1-4]")) throw new IOException("Unsupported schema");
             // verify() checks every file against the manifest. Reject even checksummed
             // extensions we could silently discard on the next save.
-            long fileCount = manifest.stringPropertyNames().stream().filter(k -> k.startsWith("sha256.")).count();
+            long fileCount = 0;
+            for (String text : manifest.stringPropertyNames()) {
+                if (text.startsWith("sha256.")) {
+                    fileCount++;
+                }
+            }
             int expected = SnapshotTables.Table.countIn(Integer.parseInt(schema)) + 1 - (legacy ? 1 : 0);
             if (fileCount != expected) throw new IOException("Unexpected snapshot files");
             Path file = directory.resolve(BUSINESS);
@@ -242,22 +280,28 @@ public class FileDataStore implements DataStore {
     }
 
     private static boolean flag(Properties values, String key) throws IOException {
-        return switch (values.getProperty(key, "")) {
-            case "true" -> true;
-            case "false" -> false;
-            default -> throw new IOException("Invalid " + key);
-        };
+        switch (values.getProperty(key, "")) {
+            case "true":
+                return true;
+            case "false":
+                return false;
+            default:
+                throw new IOException("Invalid " + key);
+        }
     }
 
     private boolean hasPublication() throws IOException {
         if (!Files.notExists(pointer, LinkOption.NOFOLLOW_LINKS)) return true;
         if (!Files.notExists(snapshots)) {
-            try (var entries = Files.newDirectoryStream(snapshots)) {
+            DirectoryStream<Path> entries = Files.newDirectoryStream(snapshots);
+            try {
                 for (Path entry : entries) {
                     if (!entry.getFileName().toString().startsWith(".pending-")) {
                         throw new IOException("Snapshot pointer missing from existing store");
                     }
                 }
+            } finally {
+                entries.close();
             }
         }
         return false;
@@ -286,7 +330,7 @@ public class FileDataStore implements DataStore {
 
     /** Returns an unpublished candidate. Owner approval is required before replacing live data. */
     public AppState recoverLastValidSnapshot() throws IOException {
-        var valid = backups.listBackups();
+        List<Path> valid = backups.listBackups();
         if (valid.isEmpty()) throw new IOException("No verified backup available");
         return backups.restoreBackup(valid.get(valid.size() - 1));
     }

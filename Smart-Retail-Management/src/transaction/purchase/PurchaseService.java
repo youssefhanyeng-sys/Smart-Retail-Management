@@ -1,13 +1,14 @@
 package transaction.purchase;
 
-import persistence.AppState;
-
 import authentication_and_security.Employee;
 import authentication_and_security.Permission;
+import authentication_and_security.PermissionCheck;
 import inventory.InventoryManager;
 import inventory.StockMovement;
+import persistence.AppState;
 import supplier.Supplier;
 import supplier.SupplierManager;
+import transaction.Transaction;
 import util.IdGenerator;
 
 import java.math.BigDecimal;
@@ -15,15 +16,15 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.BiPredicate;
 
 /** Records received supplier purchases: validates, creates lots and movements, keeps history. */
 public final class PurchaseService {
     private final Clock clock;
     private final IdGenerator ids;
-    private final BiPredicate<Employee, Permission> allowed;
+    private final PermissionCheck allowed;
     private final InventoryManager inventory;
     private final SupplierManager suppliers;
     private final AppState state;
@@ -33,8 +34,8 @@ public final class PurchaseService {
      * movements stay in the given inventory until the caller writes them back.
      */
     public PurchaseService(AppState state, Clock clock, IdGenerator ids,
-                           BiPredicate<Employee, Permission> allowed,
-                           InventoryManager inventory, SupplierManager suppliers) {
+            PermissionCheck allowed,
+            InventoryManager inventory, SupplierManager suppliers) {
         this.state = Objects.requireNonNull(state);
         this.clock = Objects.requireNonNull(clock);
         this.ids = Objects.requireNonNull(ids);
@@ -44,7 +45,7 @@ public final class PurchaseService {
     }
 
     private void require(Employee actor, Permission permission) {
-        if (actor == null || !allowed.test(actor, permission)) {
+        if (actor == null || !allowed.isAllowed(actor, permission)) {
             throw new SecurityException("Missing permission: " + permission);
         }
     }
@@ -112,15 +113,24 @@ public final class PurchaseService {
     }
 
     private List<Purchase> purchases() {
-        return state.getTransactions().stream()
-                .filter(Purchase.class::isInstance).map(Purchase.class::cast).toList();
+        List<Purchase> result = new ArrayList<>();
+        for (Transaction transaction : state.getTransactions()) {
+            if (transaction instanceof Purchase) {
+                result.add((Purchase) transaction);
+            }
+        }
+        return result;
     }
 
     /** Movements created by one purchase (for stock/cost reports). */
     public List<StockMovement> getMovementsFor(int transactionId) {
         String id = Integer.toString(transactionId);
-        return inventory.getLedger().stream()
-                .filter(m -> id.equals(m.getTransactionId()))
-                .toList();
+        List<StockMovement> result = new ArrayList<>();
+        for (StockMovement stockMovement : inventory.getLedger()) {
+            if (id.equals(stockMovement.getTransactionId())) {
+                result.add(stockMovement);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 }

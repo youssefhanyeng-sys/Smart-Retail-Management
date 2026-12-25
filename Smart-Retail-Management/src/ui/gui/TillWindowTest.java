@@ -59,7 +59,7 @@ public final class TillWindowTest {
             check(visible("POS"), "Cashier lands on the till");
 
             SwingUtilities.invokeAndWait(() -> {
-                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                POSScreen till = find(frame, POSScreen.class).getFirst();
                 till.receiptViewer = receipt -> { };
                 var session = store.login("cashier", SampleData.PASSWORD.toCharArray());
 
@@ -85,8 +85,8 @@ public final class TillWindowTest {
                 LiveStore.CustomerView laila = store.findCustomers(session, "Laila").getFirst();
                 till.chooseCustomer(laila);
                 check(!till.pointsShown(), "No points row with an empty balance");
-                int managerOff = store.catalog(session).discounts().stream()
-                        .filter(LiveStore.DiscountView::needsApproval).findFirst().orElseThrow().policyId();
+                int managerOff = store.catalog(session).getDiscounts().stream()
+                        .filter(LiveStore.DiscountView::needsApproval).findFirst().orElseThrow().getPolicyId();
                 till.chooseDiscount(managerOff);
                 check(!till.totalsText().contains("Discount"), "Unapproved discount not priced yet");
                 check(labels(card("POS")).stream().anyMatch(t -> t.contains("manager approves")), "Approval note");
@@ -104,10 +104,10 @@ public final class TillWindowTest {
             check(earned > 0, "Points earned");
 
             SwingUtilities.invokeAndWait(() -> {
-                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                POSScreen till = find(frame, POSScreen.class).getFirst();
                 var session = store.login("cashier", SampleData.PASSWORD.toCharArray());
                 LiveStore.CustomerView laila = store.findCustomers(session, "Laila").getFirst();
-                check(laila.points() == earned, "Search shows the new balance");
+                check(laila.getPoints() == earned, "Search shows the new balance");
                 till.addLine(new Cart.Line(croissant, null, Map.of(), 2, ""));
                 till.chooseCustomer(laila);
                 check(till.pointsShown(), "Points row for a member with points");
@@ -129,7 +129,7 @@ public final class TillWindowTest {
 
             // The checkout window asks for the manager when the discount needs one.
             SwingUtilities.invokeAndWait(() -> {
-                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                POSScreen till = find(frame, POSScreen.class).getFirst();
                 var order = state.getCurrentState().getOrders().getFirst();
                 List<String> calls = new ArrayList<>();
                 CheckoutDialog dialog = new CheckoutDialog(till, order, (method, user, secret) -> {
@@ -156,7 +156,7 @@ public final class TillWindowTest {
             SwingUtilities.invokeAndWait(() -> {
                 frame.showScreen("returns");
                 check(visible("RETURNS"), "Cashier opens receipts");
-                LiveRefundScreen receipts = find(frame, LiveRefundScreen.class).getFirst();
+                ReturnManagementScreen receipts = find(frame, ReturnManagementScreen.class).getFirst();
                 check(receipts.listedReceipts() == 2, "Two receipts listed");
                 receipts.search("laila");
                 check(receipts.listedReceipts() == 2, "Search by customer name");
@@ -168,7 +168,7 @@ public final class TillWindowTest {
                 check(receipts.previewText().contains("Butter croissant"), "Receipt preview");
                 receipts.saveCopy(copy);
                 rejects(() -> receipts.saveCopy(copy), "already exists", "Copy over an existing file");
-                receipts.approver = quote -> new LiveRefundScreen.Approval("manager", SampleData.PASSWORD.toCharArray(), false);
+                receipts.approver = quote -> new ReturnManagementScreen.Approval("manager", SampleData.PASSWORD.toCharArray(), false);
                 receipts.setRefundQuantity(0, 1);
                 receipts.setReason("Dropped on the floor");
                 receipts.reviewRefund();
@@ -181,18 +181,18 @@ public final class TillWindowTest {
             SwingUtilities.invokeAndWait(() -> {
                 frame.showScreen("my_shift");
                 check(visible("MY_SHIFT"), "Cashier opens My shift");
-                LiveShiftScreen myShift = find(frame, LiveShiftScreen.class).getFirst();
+                MyShiftScreen myShift = find(frame, MyShiftScreen.class).getFirst();
                 check(myShift.stateText().equals("Shift open"), "Shift shown as open");
                 var session = store.login("cashier", SampleData.PASSWORD.toCharArray());
-                BigDecimal expected = store.accounts().currentShift(session).expectedCash();
+                BigDecimal expected = store.accounts().currentShift(session).getExpectedCash();
                 check(myShift.expectedText().contains(Money.money(expected)), "Expected cash " + myShift.expectedText());
                 rejects(() -> myShift.close("wrong-password".toCharArray(), expected), "", "Close with a wrong password");
                 var closed = myShift.close(SampleData.PASSWORD.toCharArray(), expected.subtract(BigDecimal.TEN));
-                check(closed.difference().compareTo(BigDecimal.TEN.negate()) == 0, "Ten short");
+                check(closed.getDifference().compareTo(BigDecimal.TEN.negate()) == 0, "Ten short");
                 check(myShift.resultText().contains("short by 10.00"), "Result shown: " + myShift.resultText());
                 check(myShift.stateText().contains("not open"), "Shift closed");
                 frame.showScreen("pos");
-                LivePOSScreen till = find(frame, LivePOSScreen.class).getFirst();
+                POSScreen till = find(frame, POSScreen.class).getFirst();
                 check(till.shiftText().contains("not open"), "Till asks for a new shift");
                 frame.dispose();
             });

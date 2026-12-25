@@ -1,5 +1,13 @@
 package persistence;
 
+import order.OrderItem;
+import product.DrinkOption;
+import product.DrinkVariant;
+import product.OptionGroup;
+import product.RecipeAdjustment;
+import product.RecipeItem;
+import transaction.purchase.PurchaseItem;
+import transaction.sale.SaleItem;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import business_errors.BusinessException;
@@ -11,7 +19,6 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.Set;
 import java.util.HashSet;
-import java.util.function.Function;
 import util.IdGenerator;
 
 // Mina - Business and Employee Management
@@ -50,7 +57,6 @@ import receipt.Receipt;
 import customer_loyalty.Customer;
 import customer_loyalty.LoyaltyAccount;
 import customer_loyalty.LoyaltyMovement;
-
 
 public class AppState {
 
@@ -224,7 +230,6 @@ public class AppState {
         return List.copyOf(auditLogs);
     }
 
-
 // ==================== PRODUCTS & INVENTORY ====================
 
     public List<Product> getProducts() {
@@ -255,7 +260,6 @@ public class AppState {
         return List.copyOf(suppliers);
     }
 
-
 // ==================== ORDERS & TRANSACTIONS ====================
 
     public List<Transaction> getTransactions() {
@@ -278,13 +282,11 @@ public class AppState {
         return List.copyOf(receipts);
     }
 
-
 // ==================== CUSTOMERS & LOYALTY ====================
 
     public List<Customer> getCustomers() {
         return List.copyOf(customers);
     }
-
 
     public List<LoyaltyAccount> getLoyaltyAccounts() {
         return List.copyOf(loyaltyAccounts);
@@ -293,7 +295,6 @@ public class AppState {
     public List<LoyaltyMovement> getLoyaltyMovements() {
         return List.copyOf(loyaltyMovements);
     }
-
 
 // ==================== SYSTEM MANAGEMENT ====================
 
@@ -306,16 +307,11 @@ public class AppState {
     }
     // ==================== HELPER METHODS ====================
 
-    // Generic method to prevent adding null objects
-    private <T> void addToList(List<T> list, T item) {
-
+    private static void requireItem(Object item) {
         if (item == null) {
             throw new IllegalArgumentException("Item cannot be null");
         }
-
-        list.add(item);
     }
-
 
 // ==================== BUSINESS & EMPLOYEES ====================
 
@@ -366,7 +362,8 @@ public class AppState {
     }
 
     public synchronized void addAuditLog(AuditLog auditLog) {
-        addToList(auditLogs, auditLog);
+        requireItem(auditLog);
+        auditLogs.add(auditLog);
         if (auditLog.getLogId() != null) {
             reserveId(IdGenerator.Category.AUDIT_LOG, auditLog.getLogId());
         }
@@ -377,91 +374,102 @@ public class AppState {
         addAuditLog(new AuditLog(id, actor.getEmployeeId(), action, entityId, LocalDateTime.now()));
     }
 
-
 // ==================== PRODUCTS & INVENTORY ====================
 
     public void addProduct(Product product) {
-        addToList(products, product);
+        requireItem(product);
+        products.add(product);
         reserveId(IdGenerator.Category.PRODUCT, product.getProductId());
     }
 
     public void addCategory(Category category) {
-        addToList(categories, category);
+        requireItem(category);
+        categories.add(category);
     }
 
     public void addRecipe(Recipe recipe) {
-        addToList(recipes, recipe);
+        requireItem(recipe);
+        recipes.add(recipe);
     }
 
     public void addStockItem(StockItem stockItem) {
-        addToList(stockItems, stockItem);
+        requireItem(stockItem);
+        stockItems.add(stockItem);
     }
 
     public void addBatch(StockBatch batch) {
-        addToList(batches, batch);
+        requireItem(batch);
+        batches.add(batch);
         reserveId(IdGenerator.Category.STOCK_BATCH, batch.getBatchId());
     }
 
     public void addStockMovement(StockMovement movement) {
-        addToList(stockMovements, movement);
+        requireItem(movement);
+        stockMovements.add(movement);
         reserveId(IdGenerator.Category.STOCK_MOVEMENT, movement.getMovementId());
     }
 
     public void addSupplier(Supplier supplier) {
-        addToList(suppliers, supplier);
+        requireItem(supplier);
+        suppliers.add(supplier);
         reserveId(IdGenerator.Category.SUPPLIER, supplier.getSupplierId());
     }
-
 
 // ==================== ORDERS & TRANSACTIONS ====================
 
     public void addTransaction(Transaction transaction) {
-        addToList(transactions, transaction);
+        requireItem(transaction);
+        transactions.add(transaction);
         reserveId(IdGenerator.Category.TRANSACTION, transaction.getTransactionId());
-        if (transaction instanceof Sale sale) {
-            for (var line : sale.getItems()) {
+        if (transaction instanceof Sale) {
+            Sale sale = (Sale) transaction;
+            for (SaleItem line : sale.getItems()) {
                 reserveId(IdGenerator.Category.TRANSACTION_LINE, line.getSaleLineId());
             }
         }
     }
 
     public void addOrder(Order order) {
-        addToList(orders, order);
+        requireItem(order);
+        orders.add(order);
         reserveId(IdGenerator.Category.ORDER, order.getOrderId());
     }
 
     public void addKitchenTicket(KitchenTicket ticket) {
-        addToList(kitchenTickets, ticket);
+        requireItem(ticket);
+        kitchenTickets.add(ticket);
         reserveId(IdGenerator.Category.KITCHEN_TICKET, ticket.getTicketId());
     }
 
     public void addDiscount(DiscountPolicy discount) {
-        addToList(discounts, discount);
+        requireItem(discount);
+        discounts.add(discount);
     }
 
     public void addReceipt(Receipt receipt) {
-        addToList(receipts, receipt);
+        requireItem(receipt);
+        receipts.add(receipt);
         reserveId(IdGenerator.Category.RECEIPT, receipt.getReceiptNumber());
     }
-
 
 // ==================== CUSTOMERS & LOYALTY ====================
 
     public void addCustomer(Customer customer) {
-        addToList(customers, customer);
+        requireItem(customer);
+        customers.add(customer);
         reserveId(IdGenerator.Category.CUSTOMER, customer.getCustomerId());
     }
 
-
     public void addLoyaltyAccount(LoyaltyAccount account) {
-        addToList(loyaltyAccounts, account);
+        requireItem(account);
+        loyaltyAccounts.add(account);
     }
 
     public void addLoyaltyMovement(LoyaltyMovement movement) {
-        addToList(loyaltyMovements, movement);
+        requireItem(movement);
+        loyaltyMovements.add(movement);
         reserveId(IdGenerator.Category.LOYALTY_MOVEMENT, movement.getMovementId());
     }
-
 
     // ==================== SYSTEM COUNTERS ====================
 
@@ -479,8 +487,14 @@ public class AppState {
     }
 
     private static int postedShiftId(Transaction transaction) {
-        if (transaction instanceof Sale sale) return sale.getShiftId();
-        if (transaction instanceof Return refund) return refund.getShiftId();
+        if (transaction instanceof Sale) {
+            Sale sale = (Sale) transaction;
+            return sale.getShiftId();
+        }
+        if (transaction instanceof Return) {
+            Return refund = (Return) transaction;
+            return refund.getShiftId();
+        }
         return 0;
     }
 
@@ -493,7 +507,7 @@ public class AppState {
      * become a saved record (order lines, requests) are not handed out twice.
      */
     public synchronized void reserveIds(Map<IdGenerator.Category, Integer> issued) {
-        for (var entry : issued.entrySet()) reserveId(entry.getKey(), entry.getValue());
+        for (Map.Entry<IdGenerator.Category, Integer> entry : issued.entrySet()) reserveId(entry.getKey(), entry.getValue());
     }
 
     private void reserveId(IdGenerator.Category category, String text) {
@@ -510,7 +524,7 @@ public class AppState {
         // Imported records may be newer than the saved counters. Never move backwards.
         Map<IdGenerator.Category, Integer> current = idGenerator.snapshot();
         if (id <= current.getOrDefault(category, 0)) return;
-        var updated = new EnumMap<IdGenerator.Category, Integer>(IdGenerator.Category.class);
+        EnumMap<IdGenerator.Category, Integer> updated = new EnumMap<IdGenerator.Category, Integer>(IdGenerator.Category.class);
         updated.putAll(current);
         updated.put(category, id);
         idGenerator = new IdGenerator(updated);
@@ -599,59 +613,106 @@ public class AppState {
             if (log.getLogId() == null) continue; // Legacy empty slots.
             if (!logIds.add(log.getLogId()) || !staff.containsKey(log.getEmployeeId())) return false;
             switch (log.getAction()) {
-                case ADD, EDIT, DISABLE, SALARY, PASSWORD -> {
+                case ADD:
+                case EDIT:
+                case DISABLE:
+                case SALARY:
+                case PASSWORD:
                     if (!staff.containsKey(log.getEntityId())) return false;
-                }
-                case OPEN, CLOSE -> {
+                    break;
+                case OPEN:
+                case CLOSE: {
                     Shift shift = byId.get(log.getEntityId());
                     if (shift == null || !shift.getEmployeeId().equals(log.getEmployeeId())) return false;
                     if (log.getAction() == AuditLog.Action.CLOSE && !shift.isClosed()) return false;
+                    break;
                 }
-                default -> { }
+                default:
+                    break;
             }
         }
         return true;
     }
 
     private boolean hasUniqueRecordIds() {
-        return hasUniqueIds(products, Product::getProductId)
-                && hasUniqueIds(categories, Category::getCategoryId)
-                && hasUniqueIds(recipes, Recipe::getRecipeId)
-                && hasUniqueIds(stockItems, StockItem::getStockId)
-                && hasUniqueIds(batches, StockBatch::getBatchId)
-                && hasUniqueIds(stockMovements, StockMovement::getMovementId)
-                && hasUniqueIds(suppliers, Supplier::getSupplierId)
-                && hasUniqueIds(transactions, Transaction::getTransactionId)
-                && hasUniqueIds(orders, Order::getOrderId)
-                && hasUniqueIds(kitchenTickets, KitchenTicket::getTicketId)
-                && hasUniqueIds(discounts, DiscountPolicy::getPolicyId)
-                && hasUniqueIds(receipts, Receipt::getReceiptNumber)
-                && hasUniqueIds(customers, Customer::getCustomerId)
-                && hasUniqueIds(loyaltyAccounts, LoyaltyAccount::getCustomerId)
-                && hasUniqueIds(loyaltyMovements, LoyaltyMovement::getMovementId);
-    }
+        List<Object> ids = new ArrayList<>();
 
-    private static <T, ID> boolean hasUniqueIds(List<T> records, Function<T, ID> getId) {
-        Set<ID> seen = new HashSet<>();
-        for (T record : records) {
-            if (!seen.add(getId.apply(record))) {
-                return false;
-            }
-        }
+        ids.clear();
+        for (Product product : products) ids.add(product.getProductId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Category category : categories) ids.add(category.getCategoryId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Recipe recipe : recipes) ids.add(recipe.getRecipeId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (StockItem stockItem : stockItems) ids.add(stockItem.getStockId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (StockBatch stockBatch : batches) ids.add(stockBatch.getBatchId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (StockMovement stockMovement : stockMovements) ids.add(stockMovement.getMovementId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Supplier supplier : suppliers) ids.add(supplier.getSupplierId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Transaction transaction : transactions) ids.add(transaction.getTransactionId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Order order : orders) ids.add(order.getOrderId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (KitchenTicket kitchenTicket : kitchenTickets) ids.add(kitchenTicket.getTicketId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (DiscountPolicy discountPolicy : discounts) ids.add(discountPolicy.getPolicyId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Receipt receipt : receipts) ids.add(receipt.getReceiptNumber());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (Customer customer : customers) ids.add(customer.getCustomerId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (LoyaltyAccount loyaltyAccount : loyaltyAccounts) ids.add(loyaltyAccount.getCustomerId());
+        if (hasDuplicates(ids)) return false;
+
+        ids.clear();
+        for (LoyaltyMovement loyaltyMovement : loyaltyMovements) ids.add(loyaltyMovement.getMovementId());
+        if (hasDuplicates(ids)) return false;
 
         return true;
     }
 
-    private static <T, ID> Set<ID> collectIds(List<T> records, Function<T, ID> getId) {
-        Set<ID> ids = new HashSet<>();
-        for (T record : records) {
-            ids.add(getId.apply(record));
+    private static boolean hasDuplicates(List<Object> ids) {
+        Set<Object> seen = new HashSet<>();
+        for (Object id : ids) {
+            if (!seen.add(id)) {
+                return true;
+            }
         }
-        return ids;
+        return false;
     }
 
     private boolean hasValidInventory() {
-        Set<String> categoryIds = collectIds(categories, Category::getCategoryId);
+        Set<String> categoryIds = new HashSet<>();
+        for (Category category : categories) categoryIds.add(category.getCategoryId());
         Map<String, MeasurementUnit> units = new HashMap<>();
         for (StockItem stock : stockItems) {
             if (stock.getReorderLevel().signum() < 0
@@ -659,12 +720,13 @@ public class AppState {
             units.put(stock.getStockId(), stock.getBaseUnit());
         }
         Set<String> stockIds = units.keySet();
-        Set<String> recipeIds = collectIds(recipes, Recipe::getRecipeId);
+        Set<String> recipeIds = new HashSet<>();
+        for (Recipe recipe : recipes) recipeIds.add(recipe.getRecipeId());
 
         for (Product product : products) {
             if (!categoryIds.contains(product.getCategoryId())) return false;
             if (product.getStockId() != null && !stockIds.contains(product.getStockId())) return false;
-            if (product instanceof MenuItem menu && !hasValidMenuLinks(menu, recipeIds, units)) {
+            if (product instanceof MenuItem && !hasValidMenuLinks(((MenuItem) product), recipeIds, units)) {
                 return false;
             }
         }
@@ -691,17 +753,28 @@ public class AppState {
             StockBatch batch = byId.get(movement.getBatchId());
             BigDecimal change = movement.getQuantityChange();
             if (batch == null || !fitsUnit(change, units.get(batch.getStockId()))) return false;
-            boolean validSign = switch (movement.getType()) {
-                case PURCHASE, RETURN -> change.signum() > 0;
-                case SALE, WASTE -> change.signum() < 0;
-                case ADJUSTMENT -> change.signum() != 0;
-            };
+            boolean validSign;
+            switch (movement.getType()) {
+                case PURCHASE:
+                case RETURN:
+                    validSign = change.signum() > 0;
+                    break;
+                case SALE:
+                case WASTE:
+                    validSign = change.signum() < 0;
+                    break;
+                case ADJUSTMENT:
+                    validSign = change.signum() != 0;
+                    break;
+                default:
+                    throw new IllegalStateException("Unexpected value: " + (movement.getType()));
+            }
             if (!validSign) return false;
             // Deliveries and stock counts record the lot's full ledger. Sales and refunds
             // alone only move stock away from, and back towards, the initial quantity.
             if (movement.getType() != MovementType.SALE && movement.getType() != MovementType.RETURN)
                 batchesWithLedger.add(batch.getBatchId());
-            totals.merge(batch.getBatchId(), change, BigDecimal::add);
+            totals.put(batch.getBatchId(), totals.getOrDefault(batch.getBatchId(), BigDecimal.ZERO).add(change));
         }
         for (StockBatch batch : batches) {
             // Lots loaded without a delivery have no opening movement, so their
@@ -718,7 +791,7 @@ public class AppState {
     }
 
     private static boolean hasValidIngredients(Recipe recipe, Map<String, MeasurementUnit> units) {
-        for (var ingredient : recipe.getIngredients()) {
+        for (RecipeItem ingredient : recipe.getIngredients()) {
             MeasurementUnit unit = units.get(ingredient.getStockId());
             BigDecimal required = ingredient.getRequiredQuantity();
             if (unit == null || required.signum() <= 0 || !fitsUnit(required, unit)) return false;
@@ -727,13 +800,13 @@ public class AppState {
     }
 
     private static boolean hasValidMenuLinks(MenuItem menu, Set<String> recipeIds, Map<String, MeasurementUnit> units) {
-        for (var variant : menu.getAvailableVariants()) {
+        for (DrinkVariant variant : menu.getAvailableVariants()) {
             Recipe copy = variant.getRecipe();
             if (!recipeIds.contains(copy.getRecipeId()) || !hasValidIngredients(copy, units)) return false;
         }
-        for (var group : menu.getOptionGroups()) {
-            for (var option : group.getOptions()) {
-                for (var adjustment : option.getAdjustments()) {
+        for (OptionGroup group : menu.getOptionGroups()) {
+            for (DrinkOption option : group.getOptions()) {
+                for (RecipeAdjustment adjustment : option.getAdjustments()) {
                     MeasurementUnit unit = units.get(adjustment.getStockId());
                     if (unit == null || !fitsUnit(adjustment.getQuantityDelta(), unit)) return false;
                 }
@@ -745,12 +818,14 @@ public class AppState {
     private boolean hasValidOrderLinks() {
         Map<String, Product> catalog = new HashMap<>();
         for (Product product : products) catalog.put(product.getProductId(), product);
-        Set<Integer> policyIds = collectIds(discounts, DiscountPolicy::getPolicyId);
-        Set<Integer> orderIds = collectIds(orders, Order::getOrderId);
+        Set<Integer> policyIds = new HashSet<>();
+        for (DiscountPolicy policy : discounts) policyIds.add(policy.getPolicyId());
+        Set<Integer> orderIds = new HashSet<>();
+        for (Order order : orders) orderIds.add(order.getOrderId());
         for (Order order : orders) {
             int policyId = order.getDiscountPolicyId();
             if (policyId != 0 && !policyIds.contains(policyId)) return false;
-            for (var item : order.getItems()) {
+            for (OrderItem item : order.getItems()) {
                 Product product = catalog.get(item.getProduct().getProductId());
                 if (product == null || !product.validateQuantity(item.getQuantity())) return false;
             }
@@ -762,19 +837,23 @@ public class AppState {
     }
 
     private boolean hasValidTransactions() {
-        Set<Integer> customerIds = collectIds(customers, Customer::getCustomerId);
-        Set<Integer> accountIds = collectIds(loyaltyAccounts, LoyaltyAccount::getCustomerId);
+        Set<Integer> customerIds = new HashSet<>();
+        for (Customer customer : customers) customerIds.add(customer.getCustomerId());
+        Set<Integer> accountIds = new HashSet<>();
+        for (LoyaltyAccount account : loyaltyAccounts) accountIds.add(account.getCustomerId());
         if (!customerIds.containsAll(accountIds)) return false;
 
         // Index sales first so returns can appear before their sale in a saved file.
         Map<Integer, Sale> sales = new HashMap<>();
         List<Return> refunds = new ArrayList<>();
         for (Transaction transaction : transactions) {
-            if (transaction instanceof Sale sale) {
+            if (transaction instanceof Sale) {
+                Sale sale = (Sale) transaction;
                 // A zero customer ID represents a guest.
                 if (sale.getCustomerId() != 0 && !customerIds.contains(sale.getCustomerId())) return false;
                 sales.put(sale.getTransactionId(), sale);
-            } else if (transaction instanceof Return refund) {
+            } else if (transaction instanceof Return) {
+                Return refund = (Return) transaction;
                 refunds.add(refund);
             } else if (!hasValidStockLinks(transaction)) {
                 return false;
@@ -794,13 +873,18 @@ public class AppState {
 
     /** Purchases name a saved supplier and stock items; adjustments name a saved lot. */
     private boolean hasValidStockLinks(Transaction transaction) {
-        Set<String> stockIds = collectIds(stockItems, StockItem::getStockId);
-        if (transaction instanceof Purchase purchase) {
-            if (!collectIds(suppliers, Supplier::getSupplierId).contains(purchase.getSupplierId())) return false;
-            for (var line : purchase.getItems()) {
+        Set<String> supplierIds = new HashSet<>();
+        for (Supplier supplier : suppliers) supplierIds.add(supplier.getSupplierId());
+        Set<String> stockIds = new HashSet<>();
+        for (StockItem stock : stockItems) stockIds.add(stock.getStockId());
+        if (transaction instanceof Purchase) {
+            Purchase purchase = (Purchase) transaction;
+            if (!supplierIds.contains(purchase.getSupplierId())) return false;
+            for (PurchaseItem line : purchase.getItems()) {
                 if (!stockIds.contains(line.getStockId())) return false;
             }
-        } else if (transaction instanceof StockAdjustment adjustment) {
+        } else if (transaction instanceof StockAdjustment) {
+            StockAdjustment adjustment = (StockAdjustment) transaction;
             boolean lotFound = false;
             for (StockBatch batch : batches) {
                 if (batch.getBatchId().equals(adjustment.getBatchId())
@@ -825,7 +909,7 @@ public class AppState {
             if (!accountIds.contains(customerId) || owners.getOrDefault(movement.getTransactionId(), 0) != customerId) {
                 return false;
             }
-            balances.merge(customerId, (long) movement.getPointsChange(), Long::sum);
+            balances.put(customerId, balances.getOrDefault(customerId, 0L) + movement.getPointsChange());
         }
         for (LoyaltyAccount account : loyaltyAccounts) {
             long expected = balances.getOrDefault(account.getCustomerId(), 0L);

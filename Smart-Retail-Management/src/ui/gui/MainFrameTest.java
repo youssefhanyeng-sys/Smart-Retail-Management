@@ -1,5 +1,6 @@
 package ui.gui;
 
+import persistence.TestUpdates;
 import inventory.MeasurementUnit;
 import inventory.StockItem;
 import persistence.AppState;
@@ -78,7 +79,7 @@ public class MainFrameTest {
                 click("Menu");
             });
             await(() -> menuContains("No matching"), "Empty menu");
-            state.update(candidate -> {
+            TestUpdates.update(state, candidate -> {
                 candidate.addCategory(new Category("c", "Snacks", ""));
                 candidate.addStockItem(new StockItem("s", "Stock", MeasurementUnit.PIECE, ZERO, TEN, false));
                 candidate.addProduct(new UnitProduct("1", "B", "Brownie", "", "c", TEN, null, "s"));

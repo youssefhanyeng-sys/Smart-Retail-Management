@@ -6,19 +6,15 @@ import order.Order;
 import order.OrderItem;
 import order.OrderStatus;
 import order.OrderType;
+import order.SelectedOption;
 import payment.PaymentMethod;
+import product.Category;
 import product.Product;
 import receipt.Receipt;
 import store.Accounts;
 import store.Cart;
 import store.LiveStore;
-import store.StaffSession;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -28,17 +24,20 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * The till for a saved store. Every sale is priced, paid and saved by {@link LiveStore}.
  * A cashier opens their shift before selling, so cash in the drawer can be counted at the end.
  */
-final class LivePOSScreen extends JPanel {
+final class POSScreen extends JPanel {
     private static final Color GREEN = Theme.INK;
     private final LiveStore store;
-    private final Supplier<StaffSession> session;
+    private final SessionSource session;
     private final ScreenController controller;
     private final Cart cart = new Cart();
     private final JTextField search = new JTextField();
@@ -78,9 +77,9 @@ final class LivePOSScreen extends JPanel {
     private Receipt lastReceipt;
     private boolean busy;
     // Tests replace the modal receipt window.
-    Consumer<Receipt> receiptViewer = this::showReceiptWindow;
+    ReceiptViewer receiptViewer = receipt -> showReceiptWindow(receipt);
 
-    LivePOSScreen(LiveStore store, Supplier<StaffSession> session, ScreenController controller) {
+    POSScreen(LiveStore store, SessionSource session, ScreenController controller) {
         super(new BorderLayout(0, 12));
         this.store = store;
         this.session = session;
@@ -157,10 +156,10 @@ final class LivePOSScreen extends JPanel {
         pickups.setVisibleRowCount(3);
         pickups.setFixedCellHeight(30);
         pickups.setFont(Theme.font(Font.PLAIN, 13f));
-        pickups.setCellRenderer((list1, ticket, index, selected, focus) -> {
+        pickups.setCellRenderer((component, ticket, index, selected, focus) -> {
+            String text = "Order #" + ticket.getOrderNumber() + "   ·   " + ticket.getPickupName();
             JLabel row = (JLabel) new DefaultListCellRenderer()
-                    .getListCellRendererComponent(list1, "Order #" + ticket.orderNumber() + "   ·   " + ticket.pickupName(),
-                            index, selected, false);
+                    .getListCellRendererComponent(component, text, index, selected, false);
             row.setBorder(new EmptyBorder(0, 10, 0, 10));
             return row;
         });
@@ -168,7 +167,7 @@ final class LivePOSScreen extends JPanel {
         JButton handed = Theme.secondaryButton("Mark handed over");
         handed.setIcon(Icons.of(Icons.Glyph.ARROW_RIGHT, 15, Theme.INK));
         handed.setIconTextGap(7);
-        handed.addActionListener(e -> runAction(this::handOver));
+        handed.addActionListener(e -> runAction(() -> handOver()));
         handover.add(handed, BorderLayout.SOUTH);
         panel.add(handover, BorderLayout.SOUTH);
         return panel;
@@ -221,7 +220,7 @@ final class LivePOSScreen extends JPanel {
         pay.setFont(Theme.font(Font.BOLD, 15f));
         pay.setBorder(new EmptyBorder(12, 16, 12, 16));
         Animations.installHoverFade(pay, Theme.INK, Theme.INK_HOVER);
-        pay.addActionListener(e -> runAction(this::openCheckout));
+        pay.addActionListener(e -> runAction(() -> openCheckout()));
         commands.add(pay);
 
         JPanel other = new JPanel(new GridLayout(1, 2, 6, 0));
@@ -242,7 +241,7 @@ final class LivePOSScreen extends JPanel {
         Theme.styleSecondaryButton(last);
         last.setIcon(Icons.of(Icons.Glyph.RECEIPT, 14, Theme.INK));
         last.setIconTextGap(6);
-        last.addActionListener(e -> runAction(() -> receiptViewer.accept(lastReceipt)));
+        last.addActionListener(e -> runAction(() -> receiptViewer.showReceipt(lastReceipt)));
         other.add(clear);
         other.add(last);
         commands.add(other);
@@ -284,7 +283,7 @@ final class LivePOSScreen extends JPanel {
         details.add(row("Order", takeaway, dineIn, new JLabel("Table"), table));
 
         JButton find = new JButton("Find or add");
-        find.addActionListener(e -> runAction(this::askCustomer));
+        find.addActionListener(e -> runAction(() -> askCustomer()));
         clearCustomer.setToolTipText("Sell to a walk-in guest instead");
         clearCustomer.addActionListener(e -> change(() -> useCustomer(null)));
         JPanel customerRow = row("Customer", customerLabel);
@@ -298,7 +297,7 @@ final class LivePOSScreen extends JPanel {
         discount.getAccessibleContext().setAccessibleName("Discount");
         discount.addActionListener(e -> change(() -> {
             Object picked = discount.getSelectedItem();
-            cart.setDiscountPolicyId(picked instanceof LiveStore.DiscountView view ? view.policyId() : 0);
+            cart.setDiscountPolicyId(picked instanceof LiveStore.DiscountView ? ((LiveStore.DiscountView) picked).getPolicyId() : 0);
             if (cart.getDiscountPolicyId() > 0) cart.setPointsToRedeem(0);
         }));
         details.add(row("Discount", discount));
@@ -373,25 +372,25 @@ final class LivePOSScreen extends JPanel {
             table.setEnabled(eatIn);
             if (eatIn && cart.getTableNumber() > 0) table.setValue(cart.getTableNumber());
             customerLabel.setText(customer == null ? "Walk-in guest"
-                    : customer.fullName() + (customer.member() ? " | " + customer.points() + " pts" : " | not in loyalty"));
+                    : customer.getFullName() + (customer.isMember() ? " | " + customer.getPoints() + " pts" : " | not in loyalty"));
             clearCustomer.setVisible(customer != null);
             discount.removeAllItems();
             discount.addItem("No discount");
-            if (catalog != null) for (var view : catalog.discounts()) discount.addItem(view);
+            if (catalog != null) for (LiveStore.DiscountView view : catalog.getDiscounts()) discount.addItem(view);
             discount.setSelectedIndex(0);
             for (int i = 1; i < discount.getItemCount(); i++)
-                if (((LiveStore.DiscountView) discount.getItemAt(i)).policyId() == cart.getDiscountPolicyId())
+                if (((LiveStore.DiscountView) discount.getItemAt(i)).getPolicyId() == cart.getDiscountPolicyId())
                     discount.setSelectedIndex(i);
-            boolean canSpend = customer != null && customer.member() && customer.points() > 0
-                    && catalog != null && catalog.pointValue() != null;
+            boolean canSpend = customer != null && customer.isMember() && customer.getPoints() > 0
+                    && catalog != null && catalog.getPointValue() != null;
             pointsRow.setVisible(canSpend);
             if (canSpend) {
-                points.setModel(new SpinnerNumberModel(Math.min(cart.getPointsToRedeem(), customer.points()),
-                        0, customer.points(), 10));
+                points.setModel(new SpinnerNumberModel(Math.min(cart.getPointsToRedeem(), customer.getPoints()),
+                        0, customer.getPoints(), 10));
                 ((JSpinner.DefaultEditor) points.getEditor()).getTextField().setColumns(6);
-                pointsWorth.setText("of " + customer.points() + ", worth "
-                        + Money.money(catalog.pointValue().multiply(BigDecimal.valueOf(customer.points())))
-                        + " " + catalog.currency());
+                pointsWorth.setText("of " + customer.getPoints() + ", worth "
+                        + Money.money(catalog.getPointValue().multiply(BigDecimal.valueOf(customer.getPoints())))
+                        + " " + catalog.getCurrency());
             }
         } finally {
             syncing = false;
@@ -409,7 +408,7 @@ final class LivePOSScreen extends JPanel {
     /** Puts a registered customer on the order so it earns or spends their points; null for a guest. */
     void useCustomer(LiveStore.CustomerView chosen) {
         customer = chosen;
-        cart.setCustomerId(chosen == null ? 0 : chosen.id());
+        cart.setCustomerId(chosen == null ? 0 : chosen.getId());
         if (chosen == null) cart.setPointsToRedeem(0);
     }
 
@@ -468,8 +467,8 @@ final class LivePOSScreen extends JPanel {
         shiftStatus.setForeground(open ? Theme.SUCCESS : Theme.WARNING);
         shiftDot.setColor(open ? Theme.SUCCESS : Theme.WARNING);
         shiftStatus.setText(open
-                ? "Shift open since " + shift.opened().format(DateTimeFormatter.ofPattern("HH:mm"))
-                  + "   |   " + shift.employeeName() + "   |   float " + Money.money(shift.openingCash())
+                ? "Shift open since " + shift.getOpened().format(DateTimeFormatter.ofPattern("HH:mm"))
+                  + "   |   " + shift.getEmployeeName() + "   |   float " + Money.money(shift.getOpeningCash())
                 : "Your shift is not open. Open it with the cash in the drawer to start selling.");
         openShift.setText(open ? "My shift" : "Open shift");
     }
@@ -496,7 +495,7 @@ final class LivePOSScreen extends JPanel {
         categoryIds.add("");
         categories.addItem("All categories");
         if (catalog != null) {
-            for (var category : catalog.menu().getAvailableCategories()) {
+            for (Category category : catalog.getMenu().getAvailableCategories()) {
                 categoryIds.add(category.getCategoryId());
                 categories.addItem(category.getName());
             }
@@ -504,7 +503,7 @@ final class LivePOSScreen extends JPanel {
         categories.setSelectedIndex(selected > 0 && selected < categoryIds.size() ? selected : 0);
         displayMenu();
         refreshShift();
-        if (catalog == null || catalog.discounts().stream().noneMatch(d -> d.policyId() == cart.getDiscountPolicyId()))
+        if (chosenDiscount() == null)
             cart.setDiscountPolicyId(0);
         syncControls();
         try {
@@ -523,11 +522,11 @@ final class LivePOSScreen extends JPanel {
         if (index < 0 || index >= categoryIds.size()) return;
         products.removeAll();
         if (catalog != null) {
-            for (Product product : catalog.menu().searchMenu(search.getText())) {
+            for (Product product : catalog.getMenu().searchMenu(search.getText())) {
                 if (index > 0 && !product.getCategoryId().equals(categoryIds.get(index))) continue;
                 String id = product.getProductId();
-                boolean available = catalog.menu().isProductAvailable(id);
-                String priceText = available ? Money.money(product.getBasePrice()) + " " + catalog.currency() : "Sold out";
+                boolean available = catalog.getMenu().isProductAvailable(id);
+                String priceText = available ? Money.money(product.getBasePrice()) + " " + catalog.getCurrency() : "Sold out";
                 String priceColor = available ? "#1B6E4A" : "#A62E25";
                 JButton tile = new JButton("<html><div style='padding:1px'>"
                         + "<b style='font-size:11px;color:#183731'>" + Theme.escapeHtml(product.getName()) + "</b><br>"
@@ -551,7 +550,7 @@ final class LivePOSScreen extends JPanel {
             }
         }
         if (products.getComponentCount() == 0) {
-            products.add(new JLabel(catalog == null || catalog.menu().getAvailableProducts().isEmpty()
+            products.add(new JLabel(catalog == null || catalog.getMenu().getAvailableProducts().isEmpty()
                     ? "The menu is empty. A manager must add products first." : "No matching products"));
         }
         products.revalidate();
@@ -559,9 +558,9 @@ final class LivePOSScreen extends JPanel {
     }
 
     private void selectProduct(Product product) {
-        new CustomizationDialog(this, product, catalog.currency(), (quantity, notes, variant, options) -> {
+        new CustomizationDialog(this, product, catalog.getCurrency(), (quantity, notes, variant, options) -> {
             Map<String, Integer> extras = new LinkedHashMap<>();
-            for (var option : options) extras.put(option.getOption().getOptionId(), option.getQuantity());
+            for (SelectedOption option : options) extras.put(option.getOption().getOptionId(), option.getQuantity());
             addLine(new Cart.Line(product.getProductId(), variant == null ? null : variant.getVariantId(),
                     extras, quantity, notes));
         }).setVisible(true);
@@ -585,15 +584,24 @@ final class LivePOSScreen extends JPanel {
         if (row < 0) throw new IllegalArgumentException("Select a basket line first.");
         Cart.Line before = cart.lines().get(row);
         if (command.equals("Remove")) cart.remove(row);
-        else cart.setQuantity(row, before.quantity() + (command.equals("+") ? 1 : -1));
+        else cart.setQuantity(row, before.getQuantity() + (command.equals("+") ? 1 : -1));
         try {
             updateBasket();
         } catch (RuntimeException refused) {
-            cart.setQuantity(row, before.quantity());
+            cart.setQuantity(row, before.getQuantity());
             updateBasket();
             throw refused;
         }
         if (row < lines.getRowCount()) basket.setRowSelectionInterval(row, row);
+    }
+
+    /** The discount picked for this basket, or null when there is none. */
+    private LiveStore.DiscountView chosenDiscount() {
+        if (catalog == null) return null;
+        for (LiveStore.DiscountView view : catalog.getDiscounts()) {
+            if (view.getPolicyId() == cart.getDiscountPolicyId()) return view;
+        }
+        return null;
     }
 
     private void updateBasket() {
@@ -608,14 +616,13 @@ final class LivePOSScreen extends JPanel {
                         item.getQuantity(), Money.money(item.calculateSubtotal())});
             }
         }
-        String currency = catalog == null ? "" : " " + catalog.currency();
+        String currency = catalog == null ? "" : " " + catalog.getCurrency();
         String discountText = preview == null || preview.calculateDiscount().signum() == 0 ? ""
                 : "   Discount -" + Money.money(preview.calculateDiscount());
         totals.setText(preview == null ? "Basket empty" : "Subtotal " + Money.money(preview.calculateSubtotal())
                 + discountText + "   Tax " + Money.money(preview.calculateTax()));
         boolean waiting = preview != null && cart.getDiscountPolicyId() > 0 && preview.calculateDiscount().signum() == 0
-                && catalog != null && catalog.discounts().stream()
-                        .anyMatch(d -> d.policyId() == cart.getDiscountPolicyId() && d.needsApproval());
+                && chosenDiscount() != null && chosenDiscount().needsApproval();
         discountNote.setText(waiting ? "A manager approves this discount at payment." : " ");
         total.setText("Total   " + (preview == null ? "0.00" : Money.money(preview.calculateTotal())) + currency);
         pay.setEnabled(preview != null && !busy);
@@ -627,8 +634,9 @@ final class LivePOSScreen extends JPanel {
         if (preview == null) throw new IllegalStateException("Add at least one item first.");
         requireShift();
         boolean approval = store.discountNeedsApproval(session.get(), cart);
-        CheckoutDialog dialog = new CheckoutDialog(this, preview, this::checkout, catalog.currency(), approval,
-                customer == null ? null : customer.fullName());
+        CheckoutDialog dialog = new CheckoutDialog(this, preview,
+                (method, username, password) -> checkout(method, username, password),
+                catalog.getCurrency(), approval, customer == null ? null : customer.getFullName());
         dialog.setVisible(true);
     }
 
@@ -655,7 +663,7 @@ final class LivePOSScreen extends JPanel {
         syncControls();
         SwingUtilities.invokeLater(() -> {
             refresh();
-            receiptViewer.accept(receipt);
+            receiptViewer.showReceipt(receipt);
         });
         return receipt;
     }
@@ -673,7 +681,7 @@ final class LivePOSScreen extends JPanel {
         ready.clear();
         try {
             for (PreparationTicket ticket : store.kitchenBoard(session.get()))
-                if (ticket.status() == OrderStatus.READY) ready.addElement(ticket);
+                if (ticket.getStatus() == OrderStatus.READY) ready.addElement(ticket);
         } catch (RuntimeException failure) {
             controller.showError(message(failure));
         }
@@ -683,7 +691,7 @@ final class LivePOSScreen extends JPanel {
         PreparationTicket ticket = pickups.getSelectedValue();
         if (ticket == null) throw new IllegalArgumentException("Select a ready order first.");
         try {
-            store.advanceTicket(session.get(), ticket.ticketId(), OrderStatus.READY);
+            store.advanceTicket(session.get(), ticket.getTicketId(), OrderStatus.READY);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
